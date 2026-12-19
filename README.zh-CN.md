@@ -1,0 +1,108 @@
+# 面向 Magpie 的 ZenMux Builder Plan 与 PAYG
+
+[English](README.md) | 中文
+
+适用于 [Magpie](https://usemagpie.ai) 的 ZenMux Builder Plan 与 Pay As You Go 插件。一个 provider（`zenmux`），支持原生协议路由、按套餐筛选模型、额度与余额卡片、可选自动预热，以及可配置的 API 源站。
+
+包名：`magpie-zenmux` · 在 Magpie 中的插件名称：`ZenMux` · [变更日志](CHANGELOG.md)
+
+## 目录
+
+- [安装](#安装)
+- [选项](#选项)
+- [模型与协议](#模型与协议)
+- [使用量与自动预热](#使用量与自动预热)
+- [请求处理](#请求处理)
+- [开发](#开发)
+
+## 安装
+
+在 Magpie → Plugins → Discover 中从仓库安装，或运行：
+
+```sh
+magpie plugin add github:niheaven/magpie-zenmux
+```
+
+Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框会以 **Get a key** 链接到 https://zenmux.ai/platform/api-keys。
+
+使用 Builder 订阅密钥（`sk-subs-…` 或 `sk-ss-v1-…`）或 PAYG 密钥（`sk-payg-…` 或 `sk-ai-v1-…`）登录。密钥前缀决定套餐：Builder 获得按套餐筛选的模型以及 5 小时 / 7 天额度窗口；PAYG 列出全部模型并显示美元钱包余额。
+
+登录流程还会询问可选的 **Management API Key**。不填时额度与余额保持隐藏，但推理仍可使用。可在 **ZenMux Console → Management** 创建（`sk-mg-v1-*`），或通过环境变量 `ZENMUX_MANAGEMENT_API_KEY` 提供。所选套餐会写入 `metadata.plan` 用于账号行显示。
+
+## 选项
+
+在 **Plugins → Installed → Options** 下以 JSON 编辑插件选项（或使用 `magpie plugin options <name> '{…}'`）。未知键会直接报错。
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `origin` | `https://zenmux.ai` | ZenMux API 源站；所有端点都由它派生。 |
+| `modelsDevOrigin` | `https://models.dev` | 可选 models.dev 元数据（`api.json`）的源站。 |
+| `builder.models` / `payg.models` | 全部 | 该套餐账号的 `"vendor/model"` 允许列表；`[]` 表示不列出任何模型。 |
+| `dailyWarmupTimes` | `[]` | 以本地 `HH:MM` 时间启动空闲 Builder 5 小时窗口。 |
+| `routing` | 无 | 注入 Chat Completions / Responses 的 ZenMux `provider.routing`（priority、order、round_robin、least_latency）。Messages 与 Gemini 不修改。 |
+| `fallback` | 无 | Chat Completions / Responses 使用的 ZenMux `provider.fallback`。 |
+| `passthrough` | `false` | 把 Claude Code Messages 与 Codex Responses 请求按原始字节与头部转发给匹配原协议的模型；已配置的 `routing` 或 `fallback` 仍会改写 JSON 请求体。 |
+
+### 使用其他源站
+
+把 `origin` 指向另一个 ZenMux 兼容镜像、网关或代理：
+
+```json
+{ "origin": "https://your-zenmux-endpoint.example" }
+```
+
+`origin` 必须是不带路径、查询串、片段或凭据的绝对 HTTPS 源站；HTTP 仅允许用于回环测试主机（`127.0.0.1`、`localhost`、`[::1]`）。该主机必须在该源站下提供 ZenMux 推理路径、模型列表、前端目录、套餐目录与 Management API。其他源站、未允许路径与重定向都会在附加密钥前被拒绝。
+
+`modelsDevOrigin` 遵循相同规则，可把元数据读取指向其他主机：
+
+```json
+{
+  "origin": "https://your-zenmux-endpoint.example",
+  "modelsDevOrigin": "https://your-metadata-mirror.example"
+}
+```
+
+只使用你信任的源站：带密钥的推理与 Management API 请求都会发往那里。元数据读取是匿名的，不发送密钥。
+
+## 模型与协议
+
+模型来自 ZenMux 前端模型目录，并由其 OpenAI 兼容与 Vertex 模型列表补充；可选的 models.dev 元数据补充变体与能力标记。在 ZenMux 支持时，模型使用原生协议：
+
+| 模型 | 协议 | 路径 |
+| --- | --- | --- |
+| `anthropic/*`、`minimax/minimax-m3+` | Anthropic Messages | `/api/anthropic/v1/messages` |
+| `openai/*` | OpenAI Responses | `/api/v1/responses` |
+| `google/*` | Gemini | `/api/vertex-ai/v1` |
+| 其他对话模型 | OpenAI Responses | `/api/v1/responses` |
+
+当 ZenMux 提供多种协议时，对话模型也支持协议中继。图片、视频、决策、语音、转写、embedding 与 rerank 模型会以相应能力列出。支持 ZenMux 托管网页搜索的模型在 Responses 或 Messages 上带有 `searchTool`；对话模型提供 ZenMux 的 `service_tiers` 值。
+
+前端目录决定模型成员资格与元数据。有 Management 密钥时，Builder 账号使用其档位的模型列表；没有时使用付费档位的交集。套餐目录不可用时，列出全部文本模型并由 Magpie 显示回退原因。视频模型会从 ZenMux 实时视频定价生成扁平价格标签；免费与折扣模型会在选择器中显示标签。
+
+## 使用量与自动预热
+
+用量卡片通过 ZenMux 的 Management API（缓存 5 分钟）读取 Builder 额度窗口或 PAYG 余额，并附带仅展示的 **Today** 与 **This month** 费用/请求/token 汇总。PAYG 卡片以美元显示余额并提供 **Top up** 操作；Builder 卡片显示 `Builder · <tier>` 或 `Builder Plan`，在 Magpie 支持卡片操作时提供 **Manage subscription**。缺少 Management 密钥时会显示说明卡片，但推理仍可使用。
+
+仅适用于 Builder 的 **Plugin options** 开关：
+
+- **Extra Usage via ZenMux** —— 与 ZenMux 控制台开关一致；把账号按 credits/aside 路由并允许超额。
+- **Auto warm-up 7-day window** / **Auto warm-up 5-hour window** —— 空闲窗口重置时发送一个短请求；状态保存在 `zenmux-warmup.json`，使用哈希后的账号引用，Extra Usage 开启时绝不发送。每个开关最多重试 3 次并使用指数退避。
+- **`dailyWarmupTimes`** —— 在本地时间启动空闲的 5 小时窗口（1 小时余量）。
+
+## 请求处理
+
+- Gemini 请求使用 ZenMux 的 Vertex 路径；图片模型在 Gemini、Imagen 与 OpenAI Images 形状之间转换。
+- 视频任务、System One 决策问题与 Bytedance 音频生成模型通过专用路由支持。
+- Embedding、rerank、语音、转写与 Anthropic `count_tokens` 请求会按 ZenMux 的形状转发或转换。
+- Magpie 无法回退的上游字段拒绝会转换为 `unknown_parameter`；额度、上下文、点数与校验错误原样透传。仅含错误的流式事件会转换为 JSON 400 响应。
+
+## 开发
+
+本地开发时，选择包含此 `package.json` 的文件夹，或把其路径传给 `magpie plugin add`。维护者说明：[docs/architecture.md](docs/architecture.md)。
+
+无运行时或开发依赖；Node.js 22.12+（或 Bun）。
+
+```sh
+node scripts/check.mjs       # syntax check
+node --test tests/*.test.mjs # unit tests, nothing reaches the network
+```

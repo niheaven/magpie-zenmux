@@ -1,0 +1,295 @@
+import { managementKey, signInMethod, zenmuxAuth } from "./src/authentication.mjs";
+import { createCatalog } from "./src/catalog.mjs";
+import { PLANS, PROVIDER, STATS_TTL_MS, USAGE_TTL_MS } from "./src/constants.mjs";
+import { HttpError, createReader } from "./src/http.mjs";
+import { allowedModels, buildModels } from "./src/models.mjs";
+import { endpoints, loadOptions, providerPreferences } from "./src/options.mjs";
+import { createLoader } from "./src/transport.mjs";
+import {
+  MISSING_MANAGEMENT,
+  builderUsage,
+  parseBalance,
+  parseBalanceData,
+  parseAccountCost,
+  parseDetail,
+  parseUserUsage,
+  paygUsage,
+  usageQuery,
+  usageWindows,
+} from "./src/usage.mjs";
+import { createWarmupController } from "./src/warmup-loop.mjs";
+
+const EXTRA_USAGE_OPTION = {
+  key: "extra-usage",
+  label: "Extra Usage via ZenMux (Builder)",
+  labels: { zh: "由 ZenMux 处理 Extra Usage（Builder）" },
+  description:
+    "Builder accounts only. Match the Extra Usage switch in the ZenMux console. On lets ZenMux handle overage on the subscription key. Off lets Magpie use the quota for routing.",
+  descriptions: {
+    zh: "仅对 Builder 账号生效。请与 ZenMux 控制台的 Extra Usage 开关保持一致。开启后，超额计费交给 ZenMux。关闭后，额度由 Magpie 用于路由。",
+  },
+  default: false,
+  placement: "top",
+};
+
+const AUTO_WARMUP_7D_OPTION = {
+  key: "auto-warmup-7d",
+  label: "Auto warm-up 7-day window (Builder)",
+  labels: { zh: "自动预热 7 天窗口（Builder）" },
+  description:
+    "Builder accounts only. Send one short request when the 7-day rolling window resets and has not started yet. Requires a matching Platform Key and Extra Usage turned off.",
+  descriptions: {
+    zh: "仅对 Builder 账号生效。7 天滚动窗口重置且尚未启动时，自动发送一条短请求以启动计时。需要同账号的 Platform Key，并先关闭 Extra Usage。",
+  },
+  confirm:
+    "Automatic warm-up sends one short request using your Builder Key when the 7-day window resets and may use plan quota. Confirm both keys belong to the same account and Extra Usage is off in ZenMux.",
+  confirms: {
+    zh: "开启后，7 天窗口重置时将自动使用 Builder Key 发送一条短请求，可能消耗少量套餐额度。请确认两把 Key 来自同一账号，且 ZenMux 控制台的 Extra Usage 已关闭。",
+  },
+  default: false,
+};
+
+const AUTO_WARMUP_5H_OPTION = {
+  key: "auto-warmup-5h",
+  label: "Auto warm-up 5-hour window (Builder)",
+  labels: { zh: "自动预热 5 小时窗口（Builder）" },
+  description:
+    "Builder accounts only. Send one short request when the 5-hour rolling window resets and has not started yet. Holds back before configured daily warm-up times.",
+  descriptions: {
+    zh: "仅对 Builder 账号生效。5 小时滚动窗口重置且尚未启动时，自动发送一条短请求以启动计时。临近每日定时预热时间前会自动暂缓。",
+  },
+  confirm:
+    "Automatic warm-up sends one short request using your Builder Key when the 5-hour window resets and may use plan quota. Confirm both keys belong to the same account and Extra Usage is off in ZenMux.",
+  confirms: {
+    zh: "开启后，5 小时窗口重置时将自动使用 Builder Key 发送一条短请求，可能消耗少量套餐额度。请确认两把 Key 来自同一账号，且 ZenMux 控制台的 Extra Usage 已关闭。",
+  },
+  default: false,
+};
+
+const CARD_ACTIONS = {
+  builder: {
+    id: "manage-subscription",
+    label: "Manage subscription",
+    labels: { zh: "管理订阅" },
+    url: "https://zenmux.ai/platform/subscription",
+  },
+  payg: {
+    id: "top-up",
+    label: "Top up",
+    labels: { zh: "充值" },
+    url: "https://zenmux.ai/platform/pay-as-you-go",
+  },
+};
+
+async function createProvider(input = {}, rawOptions = {}) {
+  const options = loadOptions(rawOptions);
+  const preferences = providerPreferences(options);
+  const urls = endpoints(options.origin, options.modelsDevOrigin);
+  const read = createReader();
+  const catalog = createCatalog({ read, urls });
+  const directory = typeof input?.directory === "string" ? input.directory : "";
+  const magpie = input?.magpie;
+
+  async function accountUsage(platformKey) {
+    const readOne = async (dimension) => {
+      try {
+        return await read(
+          urls.cost + "?" + usageQuery(dimension, undefined, "cost"),
+          platformKey,
+          STATS_TTL_MS,
+          parseAccountCost,
+          "account cost",
+        );
+      } catch (error) {
+        // A rate limit applies to the account's management reads as a
+        // whole: falling back to the usage endpoint right away only spends
+        // another refused request.
+        if (error instanceof HttpError && error.status === 429) return undefined;
+        return read(
+          urls.usage + "?" + usageQuery(dimension),
+          platformKey,
+          STATS_TTL_MS,
+          parseUserUsage,
+          "usage statistics",
+        );
+      }
+    };
+    const [today, month] = await Promise.allSettled([readOne("BIZ_DT"), readOne("BIZ_MTH")]);
+    return usageWindows(
+      today.status === "fulfilled" ? today.value : undefined,
+      month.status === "fulfilled" ? month.value : undefined,
+    );
+  }
+
+  const withCardAction = (card, kind) => {
+    if (magpie?.cardActions !== true) return card;
+    const action = CARD_ACTIONS[kind];
+    return { ...card, actions: [{ id: action.id, label: action.label, labels: action.labels }] };
+  };
+
+  const optionOn = (key) => magpie?.option?.(PROVIDER.id, key) === true;
+  const extraUsage = () => optionOn("extra-usage");
+  const warm7d = () => optionOn("auto-warmup-7d");
+  const warm5h = () => optionOn("auto-warmup-5h");
+
+  const warmup = createWarmupController({
+    providerId: PROVIDER.id,
+    directory,
+    urls,
+    catalog,
+    getConfig: () => ({
+      extraUsage: extraUsage(),
+      warm5h: warm5h(),
+      warm7d: warm7d(),
+      dailyTimes: options.dailyWarmupTimes,
+    }),
+    reportUsage: (call) => {
+      try {
+        magpie?.usage?.(PROVIDER.id, call);
+      } catch {
+        // An older host has no usage report hook.
+      }
+    },
+  });
+
+  return {
+    async config(config) {
+      config.provider ??= {};
+      const provider = (config.provider[PROVIDER.id] ??= {});
+      provider.name ??= PROVIDER.name;
+      provider.website ??= PROVIDER.website;
+      provider.npm ??= "@ai-sdk/openai-compatible";
+      provider.api ??= urls.openai;
+      provider.models ??= {};
+      provider.decide = true;
+      provider.deferredTools = true;
+      if (options.passthrough) provider.passthrough = true;
+    },
+
+    provider: {
+      id: PROVIDER.id,
+      async models(provider, { auth } = {}) {
+        if (!auth) return {};
+        const { kind } = zenmuxAuth(auth);
+        const allowlist = options[kind].models;
+        if (allowlist !== undefined && allowlist.length === 0) return {};
+
+        const [entries, metadata] = await Promise.all([catalog.directory(), catalog.metadata()]);
+        let allowed = null;
+        let note;
+
+        if (kind === "builder") {
+          const platformKey = managementKey(auth);
+          let plans;
+          try {
+            plans = await catalog.plans();
+          } catch (error) {
+            note = "ZenMux plan catalog is unavailable (" + error.message + "); listing every text model.";
+          }
+          if (plans) {
+            let tier;
+            if (platformKey) {
+              try {
+                const detail = await read(
+                  urls.subscription,
+                  platformKey,
+                  USAGE_TTL_MS,
+                  parseDetail,
+                  "subscription detail",
+                );
+                tier = detail?.plan?.tier;
+              } catch {
+                tier = undefined;
+              }
+            }
+            try {
+              allowed = allowedModels(plans, tier, Boolean(platformKey));
+              if (allowed === null) {
+                note = "ZenMux plan catalog does not list complete Builder tiers; listing every text model.";
+              }
+            } catch (error) {
+              allowed = null;
+              note = "ZenMux plan catalog could not filter models (" + error.message + "); listing every text model.";
+            }
+          }
+        }
+
+        const built = buildModels(entries, {
+          urls,
+          metadata,
+          providerID: PROVIDER.id,
+          allowlist,
+          allowed,
+        });
+        if (note) {
+          built[Symbol.for("magpie.fellBack")] = true;
+          built[Symbol.for("magpie.fellBackWhy")] = note;
+        }
+        return built;
+      },
+    },
+
+    auth: {
+      provider: PROVIDER.id,
+      keysUrl: PROVIDER.keysUrl,
+      maxConcurrency: PROVIDER.maxConcurrency,
+      options: [EXTRA_USAGE_OPTION, AUTO_WARMUP_7D_OPTION, AUTO_WARMUP_5H_OPTION],
+      methods: [signInMethod()],
+      loader: (getAuth) => createLoader({ urls, getAuth, catalog, preferences }),
+      async action(_getAuth, _provider, { id } = {}) {
+        const action = Object.values(CARD_ACTIONS).find((candidate) => candidate.id === id);
+        if (!action) throw new Error("Unknown ZenMux action: " + String(id));
+        return { url: action.url, message: action.label };
+      },
+      async usage(getAuth) {
+        const auth = await getAuth();
+        const status = { plan: PROVIDER.name, windows: [], signIn: "kept" };
+        let kind;
+        let key;
+        try {
+          ({ kind, key } = zenmuxAuth(auth));
+          status.kind = PLANS[kind].quotaKind;
+          status.plan = PLANS[kind].name;
+        } catch (error) {
+          return { ...status, signIn: "expired", error: error.message };
+        }
+        const platformKey = managementKey(auth);
+        if (!platformKey) return { ...status, error: MISSING_MANAGEMENT };
+        try {
+          let card;
+          let detail;
+          if (kind === "payg") {
+            const data = await read(urls.balance, platformKey, USAGE_TTL_MS, parseBalance, "PAYG balance");
+            card = paygUsage(parseBalanceData(data));
+          } else {
+            detail = await read(
+              urls.subscription,
+              platformKey,
+              USAGE_TTL_MS,
+              parseDetail,
+              "subscription detail",
+            );
+            card = builderUsage(detail, extraUsage());
+          }
+          const stats = await accountUsage(platformKey);
+          if (stats.length > 0) card.windows.push(...stats);
+          if (detail) {
+            warmup.observe({
+              accountId: typeof magpie?.account === "function" ? magpie.account(PROVIDER.id) : PROVIDER.id,
+              key,
+              platformKey,
+              detail,
+            });
+          }
+          return withCardAction(card, kind);
+        } catch (error) {
+          return { ...status, error: error.message };
+        }
+      },
+    },
+  };
+}
+
+export async function ZenMux(input = {}, pluginOptions = {}) {
+  return createProvider(input, pluginOptions);
+}
