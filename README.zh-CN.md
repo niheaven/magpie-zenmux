@@ -14,6 +14,7 @@
 - [使用量与自动预热](#使用量与自动预热)
 - [请求处理](#请求处理)
 - [开发](#开发)
+- [许可](#许可)
 
 ## 安装
 
@@ -105,3 +106,7 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 node scripts/check.mjs       # syntax check
 node --test tests/*.test.mjs # unit tests, nothing reaches the network
 ```
+
+## 许可
+
+[MIT License](LICENSE) · Copyright © 2026 Hsiao-nan Cheung

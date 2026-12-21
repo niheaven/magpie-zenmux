@@ -34,6 +34,7 @@
   "bugs": {
     "url": "https://github.com/niheaven/magpie-zenmux/issues"
   },
+  "author": "Hsiao-nan Cheung",
   "license": "MIT",
   "engines": {
     "node": ">=22.12.0"

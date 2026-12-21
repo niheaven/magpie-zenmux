@@ -14,6 +14,7 @@ Package: `magpie-zenmux` · Plugin name in Magpie: `ZenMux` · [Changelog](CHANG
 - [Usage and auto warm-up](#usage-and-auto-warm-up)
 - [Request handling](#request-handling)
 - [Development](#development)
+- [License](#license)
 
 ## Install
 
@@ -105,3 +106,7 @@ No runtime or development dependencies; Node.js 22.12+ (or Bun).
 node scripts/check.mjs       # syntax check
 node --test tests/*.test.mjs # unit tests, nothing reaches the network
 ```
+
+## License
+
+[MIT License](LICENSE) · Copyright © 2026 Hsiao-nan Cheung
