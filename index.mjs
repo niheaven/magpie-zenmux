@@ -171,8 +171,6 @@ async function createProvider(input = {}, rawOptions = {}) {
       async models(provider, { auth } = {}) {
         if (!auth) return {};
         const { kind } = zenmuxAuth(auth);
-        const allowlist = options[kind].models;
-        if (allowlist !== undefined && allowlist.length === 0) return {};
 
         const [entries, metadata] = await Promise.all([catalog.directory(), catalog.metadata()]);
         let allowed = null;
@@ -218,7 +216,6 @@ async function createProvider(input = {}, rawOptions = {}) {
           urls,
           metadata,
           providerID: PROVIDER.id,
-          allowlist,
           allowed,
         });
         if (note) {

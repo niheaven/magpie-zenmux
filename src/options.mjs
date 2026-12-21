@@ -3,10 +3,9 @@ import {
   DEFAULT_ORIGIN,
   LOOPBACK_HOSTS,
 } from "./constants.mjs";
-import { isModelId, isRecord } from "./validation.mjs";
+import { isRecord } from "./validation.mjs";
 import { parseDailyTimes } from "./warmup.mjs";
 
-const PLAN_OPTIONS = ["builder", "payg"];
 const TOP_OPTIONS = [
   "origin",
   "modelsDevOrigin",
@@ -61,20 +60,6 @@ export function endpoints(origin, modelsDevOrigin) {
     usage: origin + "/api/v1/management/usage",
     cost: origin + "/api/v1/management/cost",
   };
-}
-
-function allowlistOf(raw, planKey) {
-  const value = raw[planKey];
-  if (value === undefined) return { models: undefined };
-  if (!isRecord(value)) throw new Error(`Option "${planKey}" must be an object.`);
-  for (const key of Object.keys(value)) {
-    if (key !== "models") throw new Error(`Unsupported option: ${planKey}.${key}.`);
-  }
-  if (value.models === undefined) return { models: undefined };
-  if (!Array.isArray(value.models) || !value.models.every(isModelId)) {
-    throw new Error(`${planKey}.models must be an array of "vendor/model" ids.`);
-  }
-  return { models: value.models };
 }
 
 function parseRouting(value) {
@@ -136,10 +121,11 @@ export function providerPreferences(options) {
 export function loadOptions(raw) {
   if (raw === undefined || raw === null) raw = {};
   if (!isRecord(raw)) throw new Error("Plugin options must be a JSON object.");
-  const allowed = [...TOP_OPTIONS, ...PLAN_OPTIONS];
   for (const key of Object.keys(raw)) {
-    if (!allowed.includes(key)) {
-      throw new Error(`Unsupported magpie-zenmux option: ${key}. Allowed: ${allowed.join(", ")}.`);
+    // Keys starting with "_" are comments in the options JSON, ignored.
+    if (key.startsWith("_")) continue;
+    if (!TOP_OPTIONS.includes(key)) {
+      throw new Error(`Unsupported magpie-zenmux option: ${key}. Allowed: ${TOP_OPTIONS.join(", ")}.`);
     }
   }
   return {
@@ -148,8 +134,6 @@ export function loadOptions(raw) {
       raw.modelsDevOrigin ?? DEFAULT_MODELS_DEV_ORIGIN,
       "modelsDevOrigin",
     ),
-    builder: allowlistOf(raw, "builder"),
-    payg: allowlistOf(raw, "payg"),
     dailyWarmupTimes: parseDailyTimes(raw.dailyWarmupTimes),
     routing: parseRouting(raw.routing),
     fallback: parseFallback(raw.fallback),

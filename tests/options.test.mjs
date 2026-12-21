@@ -38,20 +38,17 @@ test("loadOptions fills defaults and normalizes values", () => {
   const options = loadOptions();
   assert.equal(options.origin, "https://zenmux.ai");
   assert.equal(options.modelsDevOrigin, "https://models.dev");
-  assert.equal(options.builder.models, undefined);
-  assert.equal(options.payg.models, undefined);
   assert.deepEqual(options.dailyWarmupTimes, []);
 
   const set = loadOptions({
     origin: "https://zenmux.dev/",
     modelsDevOrigin: "https://models.example/",
-    builder: { models: ["openai/gpt-5.5"] },
     dailyWarmupTimes: ["18:00", "6:05", "06:05", "bad"],
   });
   assert.equal(set.origin, "https://zenmux.dev");
   assert.equal(set.modelsDevOrigin, "https://models.example");
-  assert.deepEqual(set.builder.models, ["openai/gpt-5.5"]);
   assert.deepEqual(set.dailyWarmupTimes, ["06:05", "18:00"]);
+  assert.equal(loadOptions({ _note: "Edit in Settings → Plugins → ZenMux options panel" }).origin, "https://zenmux.ai");
 });
 
 test("routing, fallback and passthrough options validate and map to provider preferences", () => {
@@ -92,9 +89,7 @@ test("routing, fallback and passthrough options validate and map to provider pre
 
 test("loadOptions rejects unknown and malformed options", () => {
   assert.throws(() => loadOptions({ surface: "messages" }), /Unsupported magpie-zenmux option: surface/);
-  assert.throws(() => loadOptions({ builder: { models: ["bad id"] } }), /builder\.models/);
-  assert.throws(() => loadOptions({ payg: { other: true } }), /Unsupported option: payg\.other/);
-  assert.throws(() => loadOptions({ payg: "x" }), /Option "payg" must be an object/);
+  assert.throws(() => loadOptions({ builder: { models: ["bad id"] } }), /Unsupported magpie-zenmux option: builder/);
   assert.throws(() => loadOptions("x"), /Plugin options must be a JSON object/);
   assert.throws(() => loadOptions({ origin: "https://zenmux.dev/api/v1" }), /origin must be/);
 });

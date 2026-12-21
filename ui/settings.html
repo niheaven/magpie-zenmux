@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="settings.css">
+<script src="_magpie/bridge.js"></script>
+<script src="settings.js" defer></script>
+</head>
+<body>
+<form id="form" novalidate>
+  <section class="group">
+    <header class="group-head">
+      <h3 data-zh="请求">Requests</h3>
+    </header>
+    <div class="grid">
+      <label class="field">
+        <span class="label" data-zh="ZenMux 源站">ZenMux origin</span>
+        <input id="origin" name="origin" type="url" placeholder="https://zenmux.ai" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span class="label" data-zh="models.dev 源站">models.dev origin</span>
+        <input id="modelsDevOrigin" name="modelsDevOrigin" type="url" placeholder="https://models.dev" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <label class="check">
+      <input id="passthrough" name="passthrough" type="checkbox">
+      <span>
+        <span class="label" data-zh="透传原始请求">Passthrough raw requests</span>
+        <small class="hint" data-zh="原样转发 Claude Code Messages 与 Codex Responses 请求">Forward Claude Code Messages and Codex Responses requests as sent</small>
+      </span>
+    </label>
+  </section>
+
+  <section class="group">
+    <header class="group-head">
+      <h3 data-zh="路由">Routing</h3>
+      <small class="hint" data-zh="仅作用于 Chat Completions 与 Responses">Applies to Chat Completions and Responses only</small>
+    </header>
+    <div class="grid">
+      <label class="field">
+        <span class="label" data-zh="路由偏好">Routing preference</span>
+        <select id="routingType" name="routingType">
+          <option value="" data-zh="不设置">Not set</option>
+          <option value="priority">priority</option>
+          <option value="order">order</option>
+          <option value="round_robin">round_robin</option>
+          <option value="least_latency">least_latency</option>
+        </select>
+      </label>
+      <label class="field" id="primaryFactorRow" hidden>
+        <span class="label" data-zh="主因子">Primary factor</span>
+        <input id="primaryFactor" name="primaryFactor" type="text" placeholder="latency / price / throughput / cost / speed / quality" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field" id="providersRow" hidden>
+        <span class="label" data-zh="供应商顺序（逗号或换行分隔）">Providers in order (comma or newline separated)</span>
+        <textarea id="providers" name="providers" rows="2" placeholder="anthropic/anthropic_endpoint, openai/openai_endpoint" spellcheck="false"></textarea>
+      </label>
+      <label class="field">
+        <span class="label" data-zh="回退">Fallback</span>
+        <input id="fallback" name="fallback" type="text" placeholder="google/gemini-2.5-flash-lite" autocomplete="off" spellcheck="false">
+        <small class="hint" data-zh="vendor/model、true 或 false；留空不设置">vendor/model, true or false; leave empty for none</small>
+      </label>
+    </div>
+  </section>
+
+  <section class="group">
+    <header class="group-head">
+      <h3 data-zh="定时预热">Scheduled warm-up</h3>
+      <small class="hint" data-zh="仅 Builder 5 小时窗口">Builder 5-hour window only</small>
+    </header>
+    <label class="field">
+      <span class="label" data-zh="每日启动时间">Daily start times</span>
+      <input id="dailyWarmupTimes" name="dailyWarmupTimes" type="text" placeholder="08:00, 20:00" autocomplete="off" spellcheck="false">
+      <small class="hint" data-zh="本地时间 HH:MM，逗号分隔；空闲窗口会在这些时间启动">Local HH:MM, comma separated; idle windows start at these times</small>
+    </label>
+  </section>
+
+  <div class="actions">
+    <p class="intro" data-zh="与 Plugins → Installed → 选项中的 JSON 为同一份配置；供应商页的开关仍在该页面设置。">Same options as the JSON under Plugins → Installed → Options; provider switches stay on the provider page.</p>
+    <output id="status" role="status" aria-live="polite"></output>
+    <button type="button" id="reset" data-zh="重置为默认值">Reset to defaults</button>
+    <button type="submit" class="primary" data-zh="保存">Save</button>
+  </div>
+</form>
+</body>
+</html>

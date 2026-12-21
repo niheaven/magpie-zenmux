@@ -31,13 +31,12 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 ## 选项
 
-在 **Plugins → Installed → Options** 下以 JSON 编辑插件选项（或使用 `magpie plugin options <name> '{…}'`）。未知键会直接报错。
+**设置 → 插件** 中的 **ZenMux 选项** 面板以表单编辑这些插件选项（origin、models.dev 源站、passthrough、routing、fallback 与每日预热时间），读写的是 **Plugins → Installed → Options** 中的同一份 JSON（也可使用 `magpie plugin options <name> '{…}'`）。`package.json` 的 `magpie.options` 建议选项中带有 `_note` 指引到该面板。供应商页面上的 Extra Usage 与自动预热开关属于供应商选项，仍在该页面设置。未知键会直接报错。
 
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
 | `origin` | `https://zenmux.ai` | ZenMux API 源站；所有端点都由它派生。 |
 | `modelsDevOrigin` | `https://models.dev` | 可选 models.dev 元数据（`api.json`）的源站。 |
-| `builder.models` / `payg.models` | 全部 | 该套餐账号的 `"vendor/model"` 允许列表；`[]` 表示不列出任何模型。 |
 | `dailyWarmupTimes` | `[]` | 以本地 `HH:MM` 时间启动空闲 Builder 5 小时窗口。 |
 | `routing` | 无 | 注入 Chat Completions / Responses 的 ZenMux `provider.routing`（priority、order、round_robin、least_latency）。Messages 与 Gemini 不修改。 |
 | `fallback` | 无 | Chat Completions / Responses 使用的 ZenMux `provider.fallback`。 |
@@ -83,11 +82,11 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 用量卡片通过 ZenMux 的 Management API（缓存 5 分钟）读取 Builder 额度窗口或 PAYG 余额，并附带仅展示的 **Today** 与 **This month** 费用/请求/token 汇总。PAYG 卡片以美元显示余额并提供 **Top up** 操作；Builder 卡片显示 `Builder · <tier>` 或 `Builder Plan`，在 Magpie 支持卡片操作时提供 **Manage subscription**。缺少 Management 密钥时会显示说明卡片，但推理仍可使用。
 
-仅适用于 Builder 的 **Plugin options** 开关：
+仅适用于 Builder 的选项：
 
-- **Extra Usage via ZenMux** —— 与 ZenMux 控制台开关一致；把账号按 credits/aside 路由并允许超额。
-- **Auto warm-up 7-day window** / **Auto warm-up 5-hour window** —— 空闲窗口重置时发送一个短请求；状态保存在 `zenmux-warmup.json`，使用哈希后的账号引用，Extra Usage 开启时绝不发送。每个开关最多重试 3 次并使用指数退避。
-- **`dailyWarmupTimes`** —— 在本地时间启动空闲的 5 小时窗口（1 小时余量）。
+- **Extra Usage via ZenMux** —— **Plugin options** 中的供应商开关；与 ZenMux 控制台开关一致，把账号按 credits/aside 路由并允许超额。
+- **Auto warm-up 7-day window** / **Auto warm-up 5-hour window** —— **Plugin options** 中的供应商开关；空闲窗口重置时发送一个短请求。状态保存在 `zenmux-warmup.json`，使用哈希后的账号引用，Extra Usage 开启时绝不发送。每个开关最多重试 3 次并使用指数退避。
+- **`dailyWarmupTimes`** —— **ZenMux 选项** 面板中的插件选项；在本地时间启动空闲的 5 小时窗口（1 小时余量）。
 
 ## 请求处理
 

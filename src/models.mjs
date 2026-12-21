@@ -301,11 +301,9 @@ export function allowedModels(plans, tier, hasPlatformKey) {
   return new Set([...sets[0]].filter((id) => sets.slice(1).every((set) => set.has(id))));
 }
 
-export function buildModels(entries, { urls, metadata, providerID, allowlist, allowed }) {
-  const allow = allowlist === undefined ? null : new Set(allowlist);
+export function buildModels(entries, { urls, metadata, providerID, allowed }) {
   const models = {};
   for (const entry of entries) {
-    if (allow && !allow.has(entry.id)) continue;
     if (allowed && !allowed.has(entry.id)) continue;
     const model = buildModel(entry, { urls, metadata, providerID });
     if (model) models[model.id] = model;

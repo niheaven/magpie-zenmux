@@ -237,22 +237,6 @@ test("Builder falls back to every text model when the plan catalogue is unavaila
   assert.match(listed[Symbol.for("magpie.fellBackWhy")], /plan catalog is unavailable/);
 });
 
-test("an optional models allowlist limits the provider's models", async (t) => {
-  network(
-    t,
-    catalogRoutes({
-      models: [chatEntry("a/a"), chatEntry("b/b")],
-      modelsDev: {},
-    }),
-  );
-  const { provider } = await ZenMux({}, { ...OPTIONS, payg: { models: ["b/b"] } });
-  const listed = await provider.models({}, { auth: { type: "api", key: "sk-payg-test" } });
-  assert.deepEqual(Object.keys(listed), ["b/b"]);
-
-  const empty = await ZenMux({}, { ...OPTIONS, payg: { models: [] } });
-  assert.deepEqual(await empty.provider.models({}, { auth: { type: "api", key: "sk-payg-test" } }), {});
-});
-
 test("a missing models.dev catalogue does not stop model listing", async (t) => {
   network(t, {
     [MODELS]: { data: [chatEntry("deepseek/deepseek-v4.1-flash")] },

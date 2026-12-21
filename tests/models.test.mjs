@@ -436,11 +436,9 @@ test("allowedModels filters by tier, includes limited models, and falls back to 
   assert.throws(() => allowedModels([{ planKey: "pro" }], "pro", true), /entitlements are unavailable/);
 });
 
-test("buildModels applies the allowlist and the plan filter", () => {
+test("buildModels applies the plan filter", () => {
   const entries = [entry("a/a"), entry("b/b"), entry("c/c")];
   const base = { urls: URLS, metadata: {}, providerID: PROVIDER };
-  assert.deepEqual(Object.keys(buildModels(entries, { ...base, allowlist: ["b/b"] })), ["b/b"]);
-  assert.deepEqual(buildModels(entries, { ...base, allowlist: [] }), {});
   assert.deepEqual(
     Object.keys(buildModels(entries, { ...base, allowed: new Set(["a/a", "c/c"]) })).sort(),
     ["a/a", "c/c"],
