@@ -75,7 +75,7 @@ Models come from ZenMux's frontend model catalog, enriched by its OpenAI-compati
 | `google/*` | Gemini | `/api/vertex-ai/v1` |
 | other chat models | OpenAI Responses | `/api/v1/responses` |
 
-Chat models also support protocol relays where ZenMux offers several protocols. Image, video, decision, speech, transcription, embedding and rerank models are listed with their appropriate capabilities. Models with ZenMux hosted web search carry `searchTool` on Responses or Messages; chat models expose ZenMux's `service_tiers` values.
+Chat models also support protocol relays where ZenMux offers several protocols. Image, video, decision, speech, transcription, embedding and rerank models are listed with their appropriate capabilities. Models with ZenMux hosted web search carry `searchTool` on Responses or Messages; chat models expose ZenMux's `service_tiers` values. Requests also send `X-ZenMux-Prompt-Cache: on` through Magpie's `chat.headers` hook, enabling ZenMux automatic prompt caching for Claude models on Chat Completions and Responses.
 
 The frontend catalog decides model membership and metadata. With a Management key Builder accounts use their tier's model list; without one, the intersection of paid tiers is used. If the plan catalog is unavailable, every text model is listed and Magpie shows the fallback reason. Video models carry a flattened price tag from ZenMux's live video pricing; free and discounted models are tagged in pickers.
 

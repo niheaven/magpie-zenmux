@@ -287,6 +287,10 @@ async function createProvider(input = {}, rawOptions = {}) {
         }
       },
     },
+    "chat.headers": async (input, output) => {
+      if (input?.model?.providerID !== PROVIDER.id) return;
+      output.headers["X-ZenMux-Prompt-Cache"] = "on";
+    },
   };
 }
 

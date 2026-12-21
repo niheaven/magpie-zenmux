@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.2] - 2026-12-21
+
+### Added
+
+- Add npm repository, homepage and issues metadata for GitHub and npm discovery.
+- Send `X-ZenMux-Prompt-Cache: on` through Magpie's `chat.headers` hook to enable ZenMux automatic prompt caching for Claude models on Chat Completions and Responses.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

@@ -75,7 +75,7 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 | `google/*` | Gemini | `/api/vertex-ai/v1` |
 | 其他对话模型 | OpenAI Responses | `/api/v1/responses` |
 
-当 ZenMux 提供多种协议时，对话模型也支持协议中继。图片、视频、决策、语音、转写、embedding 与 rerank 模型会以相应能力列出。支持 ZenMux 托管网页搜索的模型在 Responses 或 Messages 上带有 `searchTool`；对话模型提供 ZenMux 的 `service_tiers` 值。
+当 ZenMux 提供多种协议时，对话模型也支持协议中继。图片、视频、决策、语音、转写、embedding 与 rerank 模型会以相应能力列出。支持 ZenMux 托管网页搜索的模型在 Responses 或 Messages 上带有 `searchTool`；对话模型提供 ZenMux 的 `service_tiers` 值。请求还会通过 Magpie 的 `chat.headers` 钩子发送 `X-ZenMux-Prompt-Cache: on`，为 Chat Completions 与 Responses 上的 Claude 模型启用 ZenMux 自动提示缓存。
 
 前端目录决定模型成员资格与元数据。有 Management 密钥时，Builder 账号使用其档位的模型列表；没有时使用付费档位的交集。套餐目录不可用时，列出全部文本模型并由 Magpie 显示回退原因。视频模型会从 ZenMux 实时视频定价生成扁平价格标签；免费与折扣模型会在选择器中显示标签。
 

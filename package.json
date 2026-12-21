@@ -1,6 +1,6 @@
 {
   "name": "magpie-zenmux",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "ZenMux Builder Plan and Pay As You Go for Magpie: native protocol routing, plan-filtered models, quota and balance, optional auto warm-up and a configurable API origin.",
   "keywords": [
     "magpie",
@@ -25,6 +25,14 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/niheaven/magpie-zenmux.git"
+  },
+  "homepage": "https://github.com/niheaven/magpie-zenmux#readme",
+  "bugs": {
+    "url": "https://github.com/niheaven/magpie-zenmux/issues"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=22.12.0"

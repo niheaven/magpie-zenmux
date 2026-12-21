@@ -43,6 +43,16 @@ test("sign-in asks the ZenMux API key first, then the optional Management key", 
   assert.ok(auth.options.every((option) => /Builder/.test(option.label)));
 });
 
+test("chat.headers enables ZenMux prompt caching only for ZenMux models", async () => {
+  const hooks = await ZenMux({}, OPTIONS);
+  const output = { headers: {} };
+  await hooks["chat.headers"]({ model: { providerID: "zenmux" } }, output);
+  assert.equal(output.headers["X-ZenMux-Prompt-Cache"], "on");
+  const other = { headers: {} };
+  await hooks["chat.headers"]({ model: { providerID: "openai" } }, other);
+  assert.deepEqual(other.headers, {});
+});
+
 test("config declares one OpenAI-compatible provider with decision routing, deferred tools and passthrough off by default", async () => {
   const config = {};
   const hooks = await ZenMux({}, OPTIONS);
