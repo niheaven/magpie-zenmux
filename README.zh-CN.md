@@ -28,7 +28,7 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 使用 Builder 订阅密钥（`sk-subs-…` 或 `sk-ss-v1-…`）或 PAYG 密钥（`sk-payg-…` 或 `sk-ai-v1-…`）登录。密钥前缀决定套餐：Builder 获得按套餐筛选的模型以及 5 小时 / 7 天额度窗口；PAYG 列出全部模型并显示美元钱包余额。
 
-登录流程还会询问可选的 **Management API Key**。不填时额度与余额保持隐藏，但推理仍可使用。可在 **ZenMux Console → Management** 创建（`sk-mg-v1-*`），或通过环境变量 `ZENMUX_MANAGEMENT_API_KEY` 提供。所选套餐会写入 `metadata.plan` 用于账号行显示。
+登录流程还会询问可选的 **Management API Key**。不填时额度与余额保持隐藏，但推理仍可使用。可在 **ZenMux Console → Management** 创建（`sk-mg-v1-*`），或通过环境变量 `ZENMUX_MANAGEMENT_API_KEY` 提供。所选套餐会写入 `metadata.plan` 用于账号行显示。**重新登录**（Sign in again，Magpie ≥ v0.1.6869）时 Management 密钥留空即沿用该账号已保存的密钥；填写新值则替换。
 
 ## 选项
 

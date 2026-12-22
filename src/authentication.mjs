@@ -70,11 +70,15 @@ export function signInMethod() {
         },
       },
     ],
-    authorize(inputs) {
+    authorize(inputs, ctx) {
       const key = typeof inputs?.apiKey === "string" ? inputs.apiKey.trim() : "";
       const kind = planOfKey(key);
       if (!kind) return { type: "failed", error: keyError };
-      const management = typeof inputs?.managementKey === "string" ? inputs.managementKey.trim() : "";
+      // ctx.account comes with a Sign in again (Magpie plugins#2764): carry
+      // over that account's saved Management key unless a new one is typed.
+      const management =
+        (typeof inputs?.managementKey === "string" ? inputs.managementKey.trim() : "") ||
+        managementKey(ctx?.account, {});
       return { type: "success", key, metadata: { plan: PLANS[kind].name, ...(management ? { managementKey: management } : {}) } };
     },
   };

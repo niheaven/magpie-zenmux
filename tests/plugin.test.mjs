@@ -43,6 +43,26 @@ test("sign-in asks the ZenMux API key first, then the optional Management key", 
   assert.ok(auth.options.every((option) => /Builder/.test(option.label)));
 });
 
+test("sign in again carries the saved Management key; a typed one replaces it", async () => {
+  const { auth } = await ZenMux({}, OPTIONS);
+  const [method] = auth.methods;
+  const account = {
+    type: "api",
+    key: "sk-subs-old",
+    metadata: { plan: "Builder Plan", managementKey: "mgmt-saved" },
+  };
+  assert.deepEqual(method.authorize({ apiKey: "sk-subs-new" }, { account }), {
+    type: "success",
+    key: "sk-subs-new",
+    metadata: { plan: "Builder Plan", managementKey: "mgmt-saved" },
+  });
+  assert.equal(
+    method.authorize({ apiKey: "sk-subs-new", managementKey: " mgmt-new " }, { account }).metadata.managementKey,
+    "mgmt-new",
+  );
+  assert.equal(method.authorize({ apiKey: "sk-subs-new" }, {}).metadata.managementKey, undefined);
+});
+
 test("chat.headers enables ZenMux prompt caching only for ZenMux models", async () => {
   const hooks = await ZenMux({}, OPTIONS);
   const output = { headers: {} };
@@ -65,6 +85,7 @@ test("config declares one OpenAI-compatible provider with decision routing, defe
     models: {},
     decide: true,
     deferredTools: true,
+    compaction: true,
   });
 });
 

@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.4] - 2026-12-22
+
+### Added
+
+- Declare native Responses compaction (`provider.compaction = true`, Magpie ≥ v0.1.6896): Codex's `compaction_trigger` reaches ZenMux and sealed `compaction` items come back for `openai/*` models (verified against the live API 2026-12-22); other models refuse and Magpie falls back to its own summary.
+- Reusing the account's saved Management API key on **Sign in again** (Magpie ≥ v0.1.6869 `ctx.account`): leaving the prompt blank keeps it, a typed key replaces it.
+
 ## [0.1.3] - 2026-12-22
 
 ### Added

@@ -163,6 +163,10 @@ async function createProvider(input = {}, rawOptions = {}) {
       provider.models ??= {};
       provider.decide = true;
       provider.deferredTools = true;
+      // Native Responses compaction (Magpie #9588): ZenMux passes compaction
+      // items through for OpenAI models and 400s the trigger for others,
+      // which Magpie's refusal path already handles.
+      provider.compaction = true;
       if (options.passthrough) provider.passthrough = true;
     },
 
