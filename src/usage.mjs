@@ -91,6 +91,18 @@ export function builderUsage(detail, extraUsage) {
     quotaWindow("7 days", 7 * 24 * HOUR, detail?.quota_7_day, extraUsage),
   ].filter(Boolean);
 
+  for (const [name, quota] of [
+    ["5h details", detail?.quota_5_hour],
+    ["7d details", detail?.quota_7_day],
+  ]) {
+    const remaining = number(quota?.remaining_flows);
+    const usedUsd = number(quota?.used_value_usd);
+    const parts = [];
+    if (remaining !== undefined) parts.push(`${formatFlows(remaining)} Flows left`);
+    if (usedUsd !== undefined) parts.push(`${formatUsd(usedUsd)} equivalent used`);
+    if (parts.length) windows.push({ name, display: parts.join(" · "), aside: true });
+  }
+
   const warnings = [];
   const status = text(detail?.account_status);
   if (Object.hasOwn(ACCOUNT_WARNINGS, status)) {

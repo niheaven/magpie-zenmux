@@ -103,6 +103,26 @@ test("createReader coalesces concurrent reads and does not cache failures", asyn
   }
 });
 
+test("timeout cooldown is opt-in and scoped to the key", async (t) => {
+  let now = 0;
+  const reader = createReader({ now: () => now });
+  const read = (key, options) => reader("https://x.test/cost", key, 1000, (b) => b, "cost", options);
+  const cooldown = { transientCooldownMs: 120_000 };
+  let down = true;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (down) throw new DOMException("timeout", "TimeoutError");
+    return Response.json(42);
+  });
+  await assert.rejects(read("one", cooldown), /timed out/);
+  await assert.rejects(read("two"), /timed out/);
+  down = false;
+  now = 119_999;
+  await assert.rejects(read("one", cooldown), /timed out/);
+  assert.equal(await read("two"), 42);
+  now++;
+  assert.equal(await read("one", cooldown), 42);
+});
+
 test("createReader caches a rate-limited read until Retry-After", async () => {
   let calls = 0;
   const reader = createReader();

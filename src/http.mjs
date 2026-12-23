@@ -3,6 +3,12 @@ import { METADATA_TIMEOUT_MS, RATE_LIMIT_COOLDOWN_MS } from "./constants.mjs";
 
 const CACHE_LIMIT = 64;
 
+class RequestTimeout extends Error {
+  constructor(url, label) {
+    super(`ZenMux ${label} request to ${new URL(url).host} timed out; retry later.`);
+  }
+}
+
 /** A non-2xx answer from a metadata endpoint; the status stays available. */
 export class HttpError extends Error {
   constructor(status, message, retryAfterMs) {
@@ -58,7 +64,8 @@ export async function getJson(
     });
   } catch (error) {
     const host = new URL(url).host;
-    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+    if (timeoutSignal.aborted || error?.name === "TimeoutError") throw new RequestTimeout(url, label);
+    if (error?.name === "AbortError") {
       throw new Error(`ZenMux ${label} request to ${host} timed out; retry later.`);
     }
     throw new Error(
@@ -76,7 +83,8 @@ export async function getJson(
   }
   try {
     return await response.json();
-  } catch {
+  } catch (error) {
+    if (timeoutSignal.aborted || error?.name === "TimeoutError") throw new RequestTimeout(url, label);
     throw new Error(`ZenMux ${label} returned invalid JSON.`);
   }
 }
@@ -85,8 +93,8 @@ export async function getJson(
  * Cached JSON GET reader for catalogue reads. Successes are cached per URL and
  * key, concurrent reads of one entry share a request. A rate-limited (429)
  * failure is kept until its Retry-After (or a short cooldown), so a throttled
- * Management API is not asked again on every read; other failures are not
- * cached.
+ * Management API is not asked again on every read. Callers can also opt into
+ * a cooldown for timeouts and server errors.
  */
 export function createReader({ now = Date.now, timeout = METADATA_TIMEOUT_MS } = {}) {
   const cache = new Map();
@@ -97,6 +105,7 @@ export function createReader({ now = Date.now, timeout = METADATA_TIMEOUT_MS } =
     ttl,
     parse,
     label = key ? "management API" : "model catalog",
+    { transientCooldownMs = 0 } = {},
   ) {
     const id = digest([url, key ?? ""]);
     let entry = cache.get(id);
@@ -120,9 +129,13 @@ export function createReader({ now = Date.now, timeout = METADATA_TIMEOUT_MS } =
         entry.until = now() + ttl;
         return value;
       } catch (error) {
+        const serverError = error instanceof HttpError && error.status >= 500 && error.status < 600;
         if (error instanceof HttpError && error.status === 429) {
           entry.error = error;
           entry.until = now() + (error.retryAfterMs ?? RATE_LIMIT_COOLDOWN_MS);
+        } else if (transientCooldownMs && (error instanceof RequestTimeout || serverError)) {
+          entry.error = error;
+          entry.until = now() + transientCooldownMs;
         }
         throw error;
       }

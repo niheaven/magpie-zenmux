@@ -2,12 +2,25 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.5] - 2026-12-23
+
+### Added
+
+- Show remaining Flows and the USD value of used Flows for each Builder quota window when ZenMux reports them.
+
+### Fixed
+
+- Keep the last successful response from each model catalog when a refresh fails.
+- Return the quota or balance without optional statistics if they are still pending 1.5 seconds after the refresh starts.
+- Pause retries for two minutes when a cost request times out or returns HTTP 5xx. Request and token counts remain available through the usage API.
+- Correct the minimum Magpie version for reusing a Management key on sign-in and clarify that Magpie forwards native compaction errors to the client.
+
 ## [0.1.4] - 2026-12-22
 
 ### Added
 
-- Declare native Responses compaction (`provider.compaction = true`, Magpie ≥ v0.1.6896): Codex's `compaction_trigger` reaches ZenMux and sealed `compaction` items come back for `openai/*` models (verified against the live API 2026-12-22); other models refuse and Magpie falls back to its own summary.
-- Reusing the account's saved Management API key on **Sign in again** (Magpie ≥ v0.1.6869 `ctx.account`): leaving the prompt blank keeps it, a typed key replaces it.
+- Declare support for native Responses compaction in Magpie ≥ v0.1.6896. Support varies by model. If ZenMux rejects `compaction_trigger`, Magpie returns the error without generating a local summary.
+- Reuse the saved Management API key on **Sign in again** when the prompt is blank. Magpie ≥ v0.1.6831 supplies the existing account through `ctx.account`.
 
 ## [0.1.3] - 2026-12-22
 

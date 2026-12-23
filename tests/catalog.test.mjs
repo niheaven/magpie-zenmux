@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCatalog, mergeDirectory } from "../src/catalog.mjs";
 import { createReader } from "../src/http.mjs";
-import { chatEntry, network, wrap } from "./helpers.mjs";
+import { DIRECTORY_TTL_MS } from "../src/constants.mjs";
+import { catalogRoutes, chatEntry, network, wrap } from "./helpers.mjs";
 
 const URLS = {
   models: "https://z.test/api/v1/models",
@@ -240,6 +241,49 @@ test("directory tolerates a failing Vertex model list", async (t) => {
   const entries = await catalog.directory();
   assert.equal(entries.length, 1);
   assert.equal(entries[0].id, "deepseek/deepseek-v4.1-flash");
+});
+
+test("directory requires a successful first live list", async (t) => {
+  network(t, {
+    ...catalogRoutes({ details: [detail("frontend/only")] }),
+    "/api/v1/models": () => new Response("down", { status: 503 }),
+  });
+  const catalog = createCatalog({ read: createReader(), urls: URLS });
+  await assert.rejects(catalog.directory(), /model list.*503/i);
+  assert.equal(catalog.peek(), undefined);
+});
+
+test("directory refreshes each source independently and accepts empty replacements", async (t) => {
+  let now = 0;
+  const down = () => new Response("down", { status: 503 });
+  const routes = catalogRoutes({
+    models: [chatEntry("live/hidden"), chatEntry("live/old")],
+    vertexModels: [{ name: "vertex/only" }],
+    details: [detail("live/hidden", { visible: 0 }), detail("frontend/only")],
+  });
+  network(t, routes);
+  const catalog = createCatalog({ read: createReader({ now: () => now }), urls: URLS });
+  async function refresh() {
+    now += DIRECTORY_TTL_MS;
+    return (await catalog.directory()).map((model) => model.id);
+  }
+  assert.deepEqual(await refresh(), ["live/old", "vertex/only", "frontend/only"]);
+
+  routes["/api/frontend/model/available/list"] = down;
+  routes["/api/vertex-ai/v1beta/models"] = down;
+  routes["/api/v1/models"] = wrap([chatEntry("live/hidden"), chatEntry("live/new")]);
+  assert.deepEqual(await refresh(), ["live/new", "vertex/only", "frontend/only"]);
+
+  routes["/api/v1/models"] = down;
+  routes["/api/frontend/model/available/list"] = wrap([]);
+  routes["/api/vertex-ai/v1beta/models"] = { models: [] };
+  assert.deepEqual(await refresh(), ["live/hidden", "live/new"]);
+
+  routes["/api/v1/models"] = wrap([]);
+  routes["/api/frontend/model/available/list"] = down;
+  routes["/api/vertex-ai/v1beta/models"] = down;
+  assert.deepEqual(await refresh(), []);
+  assert.deepEqual(catalog.peek(), []);
 });
 
 test("directory caches its reads and keeps the last listing when refreshed", async (t) => {

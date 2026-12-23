@@ -19,6 +19,9 @@ import {
 } from "./src/usage.mjs";
 import { createWarmupController } from "./src/warmup-loop.mjs";
 
+const STATS_WAIT_MS = 1_500;
+const COST_COOLDOWN_MS = 2 * 60_000;
+
 const EXTRA_USAGE_OPTION = {
   key: "extra-usage",
   label: "Extra Usage via ZenMux (Builder)",
@@ -90,7 +93,9 @@ async function createProvider(input = {}, rawOptions = {}) {
   const directory = typeof input?.directory === "string" ? input.directory : "";
   const magpie = input?.magpie;
 
-  async function accountUsage(platformKey) {
+  async function accountUsage(platformKey, deadline, signal) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || signal?.aborted) return [];
     const readOne = async (dimension) => {
       try {
         return await read(
@@ -99,6 +104,7 @@ async function createProvider(input = {}, rawOptions = {}) {
           STATS_TTL_MS,
           parseAccountCost,
           "account cost",
+          { transientCooldownMs: COST_COOLDOWN_MS },
         );
       } catch (error) {
         // A rate limit applies to the account's management reads as a
@@ -114,7 +120,19 @@ async function createProvider(input = {}, rawOptions = {}) {
         );
       }
     };
-    const [today, month] = await Promise.allSettled([readOne("BIZ_DT"), readOne("BIZ_MTH")]);
+    // End only this card's wait. Other cards can reuse the pending reads.
+    const stopped = Promise.withResolvers();
+    const stop = () => stopped.resolve([]);
+    const timer = setTimeout(stop, remaining);
+    signal?.addEventListener("abort", stop, { once: true });
+    const [today, month] = await Promise.race([
+      Promise.allSettled([readOne("BIZ_DT"), readOne("BIZ_MTH")]),
+      stopped.promise,
+    ]).finally(() => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    });
+    if (!today) return [];
     return usageWindows(
       today.status === "fulfilled" ? today.value : undefined,
       month.status === "fulfilled" ? month.value : undefined,
@@ -163,9 +181,8 @@ async function createProvider(input = {}, rawOptions = {}) {
       provider.models ??= {};
       provider.decide = true;
       provider.deferredTools = true;
-      // Native Responses compaction (Magpie #9588): ZenMux passes compaction
-      // items through for OpenAI models and 400s the trigger for others,
-      // which Magpie's refusal path already handles.
+      // Native Responses compaction (Magpie #9588) depends on the model.
+      // Magpie returns a rejected trigger to the client without a local summary.
       provider.compaction = true;
       if (options.passthrough) provider.passthrough = true;
     },
@@ -242,7 +259,8 @@ async function createProvider(input = {}, rawOptions = {}) {
         if (!action) throw new Error("Unknown ZenMux action: " + String(id));
         return { url: action.url, message: action.label };
       },
-      async usage(getAuth) {
+      async usage(getAuth, _provider, { signal } = {}) {
+        const deadline = Date.now() + STATS_WAIT_MS;
         const auth = await getAuth();
         const status = { plan: PROVIDER.name, windows: [], signIn: "kept" };
         let kind;
@@ -272,7 +290,7 @@ async function createProvider(input = {}, rawOptions = {}) {
             );
             card = builderUsage(detail, extraUsage());
           }
-          const stats = await accountUsage(platformKey);
+          const stats = await accountUsage(platformKey, deadline, signal);
           if (stats.length > 0) card.windows.push(...stats);
           if (detail) {
             warmup.observe({

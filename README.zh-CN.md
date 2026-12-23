@@ -28,7 +28,7 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 使用 Builder 订阅密钥（`sk-subs-…` 或 `sk-ss-v1-…`）或 PAYG 密钥（`sk-payg-…` 或 `sk-ai-v1-…`）登录。密钥前缀决定套餐：Builder 获得按套餐筛选的模型以及 5 小时 / 7 天额度窗口；PAYG 列出全部模型并显示美元钱包余额。
 
-登录流程还会询问可选的 **Management API Key**。不填时额度与余额保持隐藏，但推理仍可使用。可在 **ZenMux Console → Management** 创建（`sk-mg-v1-*`），或通过环境变量 `ZENMUX_MANAGEMENT_API_KEY` 提供。所选套餐会写入 `metadata.plan` 用于账号行显示。**重新登录**（Sign in again，Magpie ≥ v0.1.6869）时 Management 密钥留空即沿用该账号已保存的密钥；填写新值则替换。
+登录流程还会询问可选的 **Management API Key**。不填时额度与余额保持隐藏，但推理仍可使用。可在 **ZenMux Console → Management** 创建（`sk-mg-v1-*`），或通过环境变量 `ZENMUX_MANAGEMENT_API_KEY` 提供。所选套餐会写入 `metadata.plan` 用于账号行显示。**重新登录**（Sign in again，Magpie ≥ v0.1.6831）时 Management 密钥留空即沿用该账号已保存的密钥；填写新值则替换。
 
 ## 选项
 
@@ -77,11 +77,16 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 当 ZenMux 提供多种协议时，对话模型也支持协议中继。图片、视频、决策、语音、转写、embedding 与 rerank 模型会以相应能力列出。支持 ZenMux 托管网页搜索的模型在 Responses 或 Messages 上带有 `searchTool`；对话模型提供 ZenMux 的 `service_tiers` 值。请求还会通过 Magpie 的 `chat.headers` 钩子发送 `X-ZenMux-Prompt-Cache: on`，为 Chat Completions 与 Responses 上的 Claude 模型启用 ZenMux 自动提示缓存。
 
-前端目录决定模型成员资格与元数据。有 Management 密钥时，Builder 账号使用其档位的模型列表；没有时使用付费档位的交集。套餐目录不可用时，列出全部文本模型并由 Magpie 显示回退原因。视频模型会从 ZenMux 实时视频定价生成扁平价格标签；免费与折扣模型会在选择器中显示标签。
+某个模型目录刷新失败时，插件会沿用该来源上次成功返回的数据，直到刷新成功或插件重新加载。有 Management 密钥时，Builder 账号使用其档位的模型列表；没有时使用付费档位的交集。套餐目录不可用时，列出全部文本模型并由 Magpie 显示回退原因。视频模型会从 ZenMux 实时视频定价生成扁平价格标签；免费与折扣模型会在选择器中显示标签。
 
 ## 使用量与自动预热
 
-用量卡片通过 ZenMux 的 Management API（缓存 5 分钟）读取 Builder 额度窗口或 PAYG 余额，并附带仅展示的 **Today** 与 **This month** 费用/请求/token 汇总。PAYG 卡片以美元显示余额并提供 **Top up** 操作；Builder 卡片显示 `Builder · <tier>` 或 `Builder Plan`，在 Magpie 支持卡片操作时提供 **Manage subscription**。缺少 Management 密钥时会显示说明卡片，但推理仍可使用。
+插件将额度和余额缓存 5 分钟。未填写 Management 密钥时，卡片无法显示用量，推理仍可正常使用。
+
+- **Builder** 显示 5 小时和 7 天额度。ZenMux 提供明细时，展开账号即可查看 **5h details** 和 **7d details**。例如，`742.8 Flows left · $1.88 equivalent used` 表示还剩 742.8 Flow，已用 Flow 折合 1.88 美元。该金额不代表额外扣费。
+- **PAYG** 显示美元余额。支持卡片操作的 Magpie 版本还为 PAYG 提供 **Top up**，为 Builder 提供 **Manage subscription**。
+
+**Today** 和 **This month** 汇总费用、请求数和 token 数。费用接口不可用时，可能只显示请求数和 token 数。汇总响应较慢时，卡片会先显示额度或余额，暂时省略汇总。
 
 仅适用于 Builder 的选项：
 

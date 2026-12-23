@@ -155,6 +155,7 @@ export function mergeDirectory(live, details) {
 const METADATA_RETRY_MS = 60_000;
 
 export function createCatalog({ read, urls, now = Date.now }) {
+  const lastSource = { models: undefined, vertexModels: [], catalog: [] };
   let lastDirectory;
   let lastPlans;
   let lastMetadata = {};
@@ -206,17 +207,22 @@ export function createCatalog({ read, urls, now = Date.now }) {
     return out;
   };
 
-  async function directory() {
+  async function readSource(source, parse, label) {
     try {
-      const [live, vertex, details] = await Promise.all([
-        read(urls.models, "", DIRECTORY_TTL_MS, parseModels, "model list"),
-        read(urls.vertexModels, "", DIRECTORY_TTL_MS, parseVertexModels, "vertex model list").catch(() => []),
-        read(urls.catalog, "", DIRECTORY_TTL_MS, parseDetails, "model catalog").catch(() => []),
-      ]);
-      lastDirectory = mergeDirectory([...live, ...vertex], details);
+      lastSource[source] = await read(urls[source], "", DIRECTORY_TTL_MS, parse, label);
     } catch (error) {
-      if (!lastDirectory) throw error;
+      if (lastSource[source] === undefined) throw error;
     }
+    return lastSource[source];
+  }
+
+  async function directory() {
+    const [live, vertex, details] = await Promise.all([
+      readSource("models", parseModels, "model list"),
+      readSource("vertexModels", parseVertexModels, "vertex model list"),
+      readSource("catalog", parseDetails, "model catalog"),
+    ]);
+    lastDirectory = mergeDirectory([...live, ...vertex], details);
     return lastDirectory;
   }
 

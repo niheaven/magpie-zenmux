@@ -199,6 +199,7 @@ test("usage never treats monitoring credentials as the sign-in", async (t) => {
   }));
   assert.equal(missingPayg.kind, "balance");
   assert.equal(missingPayg.error, MISSING_MANAGEMENT);
+  assert.deepEqual(calls.map(({ url }) => url.pathname), [DETAIL_PATH, BALANCE_PATH]);
 });
 
 test("PAYG usage reads the balance and the environment supplies a missing key", async (t) => {
@@ -228,6 +229,62 @@ test("PAYG usage reads the balance and the environment supplies a missing key", 
   assert.deepEqual(usage.windows[0], { name: "Balance", family: "ZenMux", balance: 0, unit: "USD", balanceText: "$0.00" });
   assert.equal(usage.windows[1].display, "$0.01 · 3 requests · 1.5K tokens");
   assert.equal(calls.length, 3);
+});
+
+const paygAuth = async () => ({ type: "api", key: "sk-payg-test", metadata: { managementKey: "mgmt" } });
+
+test("statistics share the card's 1500 ms budget and remain reusable after timeout or cancellation", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const pending = Promise.withResolvers();
+  const calls = network(t, {
+    [BALANCE_PATH]: () => {
+      t.mock.timers.tick(1_000);
+      return Response.json(wrap({ total_credits: 1, currency: "usd" }));
+    },
+    [COST_PATH]: async () => {
+      await pending.promise;
+      return Response.json(COST_BODY);
+    },
+  });
+  const { auth } = await ZenMux({}, OPTIONS);
+  const first = auth.usage(paygAuth);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(499);
+  assert.equal(await Promise.race([first, "waiting"]), "waiting");
+  t.mock.timers.tick(1);
+  const card = await first;
+  assert.equal(card.balance, "$1.00");
+  assert.equal(card.windows.length, 1);
+
+  const controller = new AbortController();
+  const second = auth.usage(paygAuth, {}, { signal: controller.signal });
+  await new Promise(setImmediate);
+  controller.abort();
+  assert.deepEqual(await second, card);
+  pending.resolve();
+  const refreshed = await auth.usage(paygAuth);
+  assert.deepEqual(refreshed.windows.map((w) => w.name), ["Balance", "Today", "This month"]);
+  assert.equal(calls.length, 3);
+});
+
+test("cost server errors use fallback for two minutes before retrying", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let down = true;
+  const calls = network(t, {
+    [BALANCE_PATH]: wrap({ total_credits: 1, currency: "usd" }),
+    [COST_PATH]: () => down ? new Response(null, { status: 503 }) : Response.json(COST_BODY),
+    [USAGE_PATH]: USAGE_BODY,
+  });
+  const { auth } = await ZenMux({}, OPTIONS);
+  const first = await auth.usage(paygAuth);
+  assert.equal(first.windows[1].display, "3 requests · 1.5K tokens");
+  down = false;
+  t.mock.timers.tick(119_999);
+  assert.deepEqual(await auth.usage(paygAuth), first);
+  assert.equal(calls.length, 5);
+  t.mock.timers.tick(1);
+  assert.equal((await auth.usage(paygAuth)).windows[1].display, "$0.01 · 3 requests · 1.5K tokens");
+  assert.equal(calls.length, 7);
 });
 
 test("account usage falls back to the usage statistics endpoint when cost is refused", async (t) => {
