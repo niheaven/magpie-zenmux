@@ -1,5 +1,8 @@
 # 面向 Magpie 的 ZenMux Builder Plan 与 PAYG
 
+[![CI](https://github.com/niheaven/magpie-zenmux/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/niheaven/magpie-zenmux/actions/workflows/ci.yml)
+[![版本](https://img.shields.io/github/package-json/v/niheaven/magpie-zenmux/main?label=version)](CHANGELOG.md)
+
 [English](README.md) | 中文
 
 适用于 [Magpie](https://usemagpie.ai) 的 ZenMux Builder Plan 与 Pay As You Go 插件。一个 provider（`zenmux`），支持原生协议路由、按套餐筛选模型、额度与余额卡片、可选自动预热，以及可配置的 API 源站。
