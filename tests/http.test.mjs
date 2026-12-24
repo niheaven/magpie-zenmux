@@ -138,7 +138,8 @@ test("createReader caches a rate-limited read until Retry-After", async () => {
       assert.equal(error.retryAfterMs, 60000);
       return true;
     });
-    await assert.rejects(reader("https://x.test/rl", "k", 1000, (body) => body), (error) => {
+    const refresh = reader("https://x.test/rl", "k", 1000, (body) => body, "model list", { refresh: true });
+    await assert.rejects(refresh, (error) => {
       assert.ok(error instanceof HttpError);
       assert.equal(error.status, 429);
       return true;
@@ -169,4 +170,19 @@ test("createReader does not cache a parser failure", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("refresh limits its wait without cancelling an ordinary read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", () => pending.promise);
+  const read = createReader();
+  const load = (refresh) => read("https://x.test/slow", "", 60_000, (x) => x, "models", { refresh });
+  const ordinary = load(false);
+  const rejected = assert.rejects(load(true), /timed out/);
+  t.mock.timers.tick(2_500);
+  await new Promise(setImmediate);
+  pending.resolve(Response.json({ ok: true }));
+  await rejected;
+  assert.deepEqual(await ordinary, { ok: true });
 });

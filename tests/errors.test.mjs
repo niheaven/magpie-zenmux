@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { providerError } from "../src/errors.mjs";
+import { providerError, rewriteUpstream } from "../src/errors.mjs";
 
 const CALL =
   "Invalid 'input[115].call_id': string too long. Expected a string with maximum length 64, but got a string with length 68 instead. (request_id: 90a2d0ffea6f4308903e10273e64775f)";
@@ -63,4 +63,96 @@ test("wordings Magpie already classifies are left unchanged", () => {
     [500, zen(500, CALL, { type: "provider_error" })],
   ];
   for (const [status, body] of untouched) assert.equal(providerError(status, body), null, status + " " + body);
+});
+
+const streamResponse = (text, headers = {}) =>
+  new Response(text, {
+    status: 200,
+    headers: { "content-type": "text/event-stream; charset=utf-8", ...headers },
+  });
+const eventStream = (...rows) => rows.map((row) => "data: " + JSON.stringify(row) + "\n\n").join("");
+
+test("documented 402 credit errors wrapped in a 200 event stream become HTTP 402", async () => {
+  for (const type of ["insufficient_credit", "reject_no_credit", "quote_exceeded"]) {
+    const payload = { error: { code: "402", type, message: type + " message" } };
+    const raw = ": ZENMUX PROCESSING\n\n" + eventStream(payload);
+    const response = await rewriteUpstream(
+      streamResponse(raw, { "retry-after": "45", "x-zenmux-requestid": "req-402" }),
+    );
+    assert.equal(response.status, 402);
+    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.equal(response.headers.get("retry-after"), "45");
+    assert.equal(response.headers.get("x-zenmux-requestid"), "req-402");
+    assert.deepEqual(await response.json(), payload);
+  }
+});
+
+test("a documented rate_limit error in a 200 event stream becomes HTTP 429 and keeps its wait", async () => {
+  const payload = { error: { code: "429", type: "rate_limit", message: "Rate limit exceeded" } };
+  const response = await rewriteUpstream(streamResponse(eventStream(payload), { "retry-after": "17" }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("retry-after"), "17");
+  assert.deepEqual(await response.json(), payload);
+
+  const anthropic = {
+    type: "error",
+    error: { code: "429", type: "rate_limit", message: "Slow down" },
+    headers: { "retry-after": "9" },
+  };
+  const nested = await rewriteUpstream(streamResponse(eventStream(anthropic)));
+  assert.equal(nested.status, 429);
+  assert.equal(nested.headers.get("retry-after"), "9");
+  assert.deepEqual(await nested.json(), anthropic);
+
+  anthropic.headers["retry-after"] = "9\r\ninvalid";
+  const invalid = await rewriteUpstream(streamResponse(eventStream(anthropic)));
+  assert.equal(invalid.status, 429);
+  assert.equal(invalid.headers.has("retry-after"), false);
+
+  const failed = {
+    type: "response.failed",
+    response: { error: { code: "402", type: "quote_exceeded", message: "Subscription quota exhausted" } },
+  };
+  const wrapped = await rewriteUpstream(streamResponse(eventStream(failed)));
+  assert.equal(wrapped.status, 402);
+  assert.deepEqual(await wrapped.json(), failed);
+});
+
+test("documented HTTP 402 and 429 replies pass through with body, status and Retry-After", async () => {
+  for (const [status, type] of [
+    [402, "insufficient_credit"],
+    [402, "reject_no_credit"],
+    [402, "quote_exceeded"],
+    [429, "rate_limit"],
+  ]) {
+    const body = JSON.stringify({ error: { code: String(status), type, message: "said" } });
+    const upstream = new Response(body, {
+      status,
+      headers: { "content-type": "application/json", "retry-after": "30" },
+    });
+    const response = await rewriteUpstream(upstream);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("retry-after"), "30");
+    assert.equal(await response.text(), body);
+  }
+});
+
+test("unrelated stream errors stay streams and errors after content are untouched", async () => {
+  const unrelated = [
+    { error: { code: "402", type: "invalid_params", message: "unexpected failure" } },
+    { error: { code: "429", type: "server_error", message: "unexpected failure" } },
+    { error: { code: 429, type: "rate_limit", message: "Rate limit exceeded" } },
+  ];
+  for (const payload of unrelated) {
+    const raw = eventStream(payload);
+    const response = await rewriteUpstream(streamResponse(raw));
+    assert.equal(response.status, 200, JSON.stringify(payload));
+    assert.equal(response.headers.get("content-type"), "text/event-stream; charset=utf-8");
+    assert.equal(await response.text(), raw);
+  }
+  const partial = { error: { code: "402", type: "quote_exceeded", message: "Subscription quota exhausted" } };
+  const raw = eventStream({ choices: [{ delta: { content: "hello" } }] }, partial);
+  const response = await rewriteUpstream(streamResponse(raw));
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), raw);
 });

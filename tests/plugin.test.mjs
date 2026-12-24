@@ -243,10 +243,56 @@ test("Builder filters models to the account's tier including limited models", as
   assert.deepEqual(await provider.models({}, {}), {});
 });
 
+test("Magpie refresh reloads ZenMux lists and the Builder tier while ordinary listings reuse them", async (t) => {
+  const routes = catalogRoutes({ models: [chatEntry("x/old")], plans: [plan("pro", ["x/old"])] });
+  routes[SUBSCRIPTION] = wrap({ plan: { tier: "pro" } });
+  const calls = network(t, routes);
+  const { provider } = await ZenMux({}, OPTIONS);
+  const auth = { type: "api", key: "sk-subs-test", metadata: { managementKey: "mgmt" } };
+  const list = async (refresh) => Object.keys(await provider.models({}, { auth, refresh })).sort();
+  assert.deepEqual(await list(), ["x/old"]);
+  routes[MODELS] = wrap([chatEntry("x/new")]);
+  routes[DETAILS] = wrap([{ slug: "x/extra", output_modalities: ["text"], suitable_api: "responses" }]);
+  routes["/api/vertex-ai/v1beta/models"] = { models: [{ name: "x/vertex", outputModalities: ["text"] }] };
+  routes[PLANS] = wrap([plan("pro", []), plan("max", ["x/new", "x/extra", "x/vertex"])]);
+  routes[SUBSCRIPTION] = wrap({ plan: { tier: "max" } });
+  assert.deepEqual(await list(), ["x/old"]);
+  const expected = ["x/extra", "x/new", "x/vertex"];
+  assert.deepEqual(await list(true), expected);
+  assert.deepEqual(await list(), expected);
+  for (const path of Object.keys(routes)) {
+    assert.equal(calls.filter(({ url }) => url.pathname === path).length, path === "/api.json" ? 1 : 2, path);
+  }
+});
+
+test("refresh keeps the last frontend catalogue when it fails and recovers on a later refresh", async (t) => {
+  const routes = catalogRoutes({
+    models: [chatEntry("x/base")],
+    details: [{ slug: "x/extra", output_modalities: ["text"], suitable_api: "responses" }],
+  });
+  const calls = network(t, routes);
+  const { provider } = await ZenMux({}, OPTIONS);
+  const auth = { type: "api", key: "sk-payg-test" };
+  const list = async (refresh) => Object.keys(await provider.models({}, { auth, refresh })).sort();
+  assert.deepEqual(await list(), ["x/base", "x/extra"]);
+  routes[DETAILS] = () => new Response("down", { status: 503 });
+  assert.deepEqual(await list(true), ["x/base", "x/extra"]);
+  routes[DETAILS] = wrap([{ slug: "x/fresh", output_modalities: ["text"], suitable_api: "responses" }]);
+  assert.deepEqual(await list(true), ["x/base", "x/fresh"]);
+  assert.equal(calls.filter(({ url }) => url.pathname === DETAILS).length, 3);
+});
+
 test("Builder falls back to every text model when the plan catalogue is unavailable", async (t) => {
   network(t, {
     ...catalogRoutes({
-      models: [chatEntry("openai/gpt-5.5"), chatEntry("deepseek/deepseek-v4.1-flash")],
+      models: [
+        chatEntry("openai/gpt-5.5", { output_modalities: ["text", "image"], supported_apis: ["responses", "audio.transcriptions"] }),
+        chatEntry("deepseek/deepseek-v4.1-flash"),
+        chatEntry("x/draw", { output_modalities: ["image"], supported_apis: ["images"] }),
+        chatEntry("x/video", { output_modalities: ["video"], supported_apis: ["videos"] }),
+        chatEntry("x/decision", { output_modalities: ["decisions"] }),
+        chatEntry("x/asr", { supported_apis: ["audio.transcriptions"] }),
+      ],
       modelsDev: {},
     }),
     [PLANS]: () => new Response("down", { status: 503 }),
@@ -256,6 +302,48 @@ test("Builder falls back to every text model when the plan catalogue is unavaila
   assert.deepEqual(Object.keys(listed).sort(), ["deepseek/deepseek-v4.1-flash", "openai/gpt-5.5"]);
   assert.equal(listed[Symbol.for("magpie.fellBack")], true);
   assert.match(listed[Symbol.for("magpie.fellBackWhy")], /plan catalog is unavailable/);
+  const payg = await provider.models({}, { auth: { type: "api", key: "sk-payg-test" } });
+  assert.ok(payg["x/draw"] && payg["x/video"] && payg["x/decision"] && payg["openai/gpt-5.5-transcribe"]);
+});
+
+test("an incomplete Builder plan catalogue falls back to chat models only", async (t) => {
+  network(t, {
+    [SUBSCRIPTION]: wrap({ plan: { tier: "max" } }),
+    ...catalogRoutes({
+      models: [
+        chatEntry("x/chat"),
+        chatEntry("x/draw", { output_modalities: ["image"], supported_apis: ["images"] }),
+        chatEntry("x/decision", { output_modalities: ["decisions"] }),
+        chatEntry("x/voice", { output_modalities: ["text", "audio"], supported_apis: ["responses", "audio.transcriptions"] }),
+      ],
+      plans: [plan("pro", ["x/chat"])],
+      modelsDev: {},
+    }),
+  });
+  const { provider } = await ZenMux({}, OPTIONS);
+  const listed = await provider.models({}, { auth: { type: "api", key: "sk-subs-test", metadata: { managementKey: "test" } } });
+  assert.deepEqual(Object.keys(listed).sort(), ["x/chat", "x/voice"]);
+  assert.equal(listed["x/voice-transcribe"], undefined);
+  assert.equal(listed[Symbol.for("magpie.fellBack")], true);
+  assert.match(listed[Symbol.for("magpie.fellBackWhy")], /complete Builder tiers/);
+});
+
+test("a slow models.dev read leaves time for ZenMux during Magpie sync", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = Promise.withResolvers();
+  network(t, {
+    ...catalogRoutes({ models: [chatEntry("x/chat")] }),
+    "/api.json": () => pending.promise,
+  });
+  const { provider } = await ZenMux({}, OPTIONS);
+  const auth = { type: "api", key: "sk-payg-test" };
+  const listing = provider.models({}, { auth, refresh: true });
+  await new Promise(setImmediate);
+  t.mock.timers.tick(1_500);
+  await new Promise(setImmediate);
+  const result = await Promise.race([listing, null]);
+  pending.resolve(Response.json({}));
+  assert.ok(result?.["x/chat"]);
 });
 
 test("a missing models.dev catalogue does not stop model listing", async (t) => {
@@ -267,4 +355,111 @@ test("a missing models.dev catalogue does not stop model listing", async (t) => 
   const { provider } = await ZenMux({}, OPTIONS);
   const listed = await provider.models({}, { auth: { type: "api", key: "sk-payg-test" } });
   assert.deepEqual(Object.keys(listed), ["deepseek/deepseek-v4.1-flash"]);
+});
+
+test("Builder starts all reads together, isolates cached tiers and clears warnings on recovery", async (t) => {
+  const gate = Promise.withResolvers();
+  const routes = catalogRoutes({
+    models: [chatEntry("x/base"), chatEntry("x/max")],
+    plans: [plan("pro", ["x/base"]), plan("max", ["x/base", "x/max"]), plan("ultra", ["x/base", "x/max"])],
+  });
+  routes[DETAILS] = () => gate.promise;
+  routes[SUBSCRIPTION] = wrap({ plan: { tier: "max" } });
+  const calls = network(t, routes);
+  const { provider, auth } = await ZenMux({}, OPTIONS);
+  const account = { type: "api", key: "sk-subs-one", metadata: { managementKey: "mgmt-one" } };
+  const list = (who = account, refresh = true) => provider.models({}, { auth: who, refresh });
+  const first = list();
+  await new Promise(setImmediate);
+  const paths = calls.map(({ url }) => url.pathname);
+  gate.resolve(Response.json(wrap([])));
+  assert.deepEqual(Object.keys(await first).sort(), ["x/base", "x/max"]);
+  assert.ok(paths.includes(PLANS) && paths.includes(SUBSCRIPTION));
+  routes[DETAILS] = wrap([]);
+  routes[SUBSCRIPTION] = () => new Response(null, { status: 503 });
+  routes[PLANS] = () => new Response(null, { status: 503 });
+  const stale = await list();
+  assert.ok(stale["x/max"]);
+  assert.equal(stale[Symbol.for("magpie.fellBack")], undefined);
+  const warning = async () => (await auth.usage(async () => account)).windows.find((w) => w.name === "Model list");
+  const row = await warning();
+  assert.equal(row.aside, true);
+  assert.match(row.display, /cached tier/);
+  assert.match(row.display, /cached plans/);
+  assert.doesNotMatch(row.display, /mgmt-one|sk-subs/);
+  assert.deepEqual(Object.keys(await list({ ...account, metadata: { managementKey: "mgmt-two" } })), ["x/base"]);
+  routes[SUBSCRIPTION] = () => new Response(null, { status: 403 });
+  assert.deepEqual(Object.keys(await list()), ["x/base"]);
+  assert.deepEqual(Object.keys(await list(account, false)), ["x/base"]);
+  routes[SUBSCRIPTION] = wrap({ plan: { tier: "pro" } });
+  routes[PLANS] = wrap([plan("pro", ["x/base"])]);
+  assert.deepEqual(Object.keys(await list()), ["x/base"]);
+  assert.equal(await warning(), undefined);
+});
+
+test("manual warm-up refuses PAYG, missing management credentials and Extra Usage before any request", async (t) => {
+  const previousEnv = process.env.ZENMUX_MANAGEMENT_API_KEY;
+  delete process.env.ZENMUX_MANAGEMENT_API_KEY;
+  t.after(() => {
+    if (previousEnv !== undefined) process.env.ZENMUX_MANAGEMENT_API_KEY = previousEnv;
+  });
+  const calls = network(t, {});
+  const { auth } = await ZenMux({ magpie: { cardActions: true, option: () => true } }, OPTIONS);
+  const invoke = (hook, key, managementKey) => hook.action(async () => ({ type: "api", key, metadata: { managementKey } }), "zenmux", { id: "warm-up" });
+  const normal = await ZenMux({ magpie: { cardActions: true } }, OPTIONS);
+  await assert.rejects(invoke(normal.auth, "sk-payg-test", "mgmt"), /requires Builder/);
+  await assert.rejects(invoke(normal.auth, "sk-subs-test", ""), /Management key/);
+  await assert.rejects(invoke(auth, "sk-subs-test", "mgmt"), /Extra Usage/);
+  assert.equal(calls.length, 0);
+});
+
+test("the confirmed Builder card action uses the selected account and sends one request", async (t) => {
+  const model = "openai/gpt-5-nano";
+  const idle = { resets_at: null, max_flows: 100, remaining_flows: 100, used_flows: 0, usage_percentage: 0 };
+  const calls = network(t, {
+    ...catalogRoutes({ models: [chatEntry(model)], plans: [plan("starter", [model])] }),
+    [SUBSCRIPTION]: wrap({
+      account_status: "healthy",
+      plan: { tier: "starter", expires_at: new Date(Date.now() + 86_400_000).toISOString() },
+      quota_5_hour: idle,
+      quota_7_day: idle,
+    }),
+    "/api/v1/responses": { status: "completed", usage: { input_tokens: 5, output_tokens: 2 } },
+  });
+  const reports = [];
+  const magpie = { cardActions: true, account: () => "zenmux#2", usage: (_, call) => reports.push(call) };
+  const { auth } = await ZenMux({ magpie }, OPTIONS);
+  const getAuth = async () => ({ type: "api", key: "sk-subs-selected", metadata: { managementKey: "mgmt-selected" } });
+  const result = await auth.action(getAuth, "zenmux", { id: "warm-up" });
+  assert.match(result.message, /completed/);
+  assert.equal(reports[0].account, "zenmux#2");
+  const posts = calls.filter(({ options }) => options.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].headers.get("authorization"), "Bearer sk-subs-selected");
+  assert.equal(calls[0].headers.get("authorization"), "Bearer mgmt-selected");
+});
+
+test("ordinary reads do not extend the tier fallback beyond its TTL or subscription expiry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const routes = catalogRoutes({
+    models: [chatEntry("x/max")],
+    plans: [plan("starter", []), plan("max", ["x/max"]), plan("ultra", ["x/max"])],
+  });
+  const down = () => new Response(null, { status: 503 });
+  network(t, routes);
+  const { provider } = await ZenMux({}, OPTIONS);
+  const auth = { type: "api", key: "sk-subs-max", metadata: { managementKey: "mgmt" } };
+  const list = async (refresh) => Object.keys(await provider.models({}, { auth, refresh }));
+  routes[SUBSCRIPTION] = wrap({ plan: { tier: "max" } });
+  assert.deepEqual(await list(true), ["x/max"]);
+  t.mock.timers.tick(4 * 60_000);
+  assert.deepEqual(await list(false), ["x/max"]);
+  routes[SUBSCRIPTION] = down;
+  t.mock.timers.tick(26 * 60_000);
+  assert.deepEqual(await list(true), []);
+  routes[SUBSCRIPTION] = wrap({ plan: { tier: "max", expires_at: new Date(Date.now() + 60_000).toISOString() } });
+  assert.deepEqual(await list(true), ["x/max"]);
+  t.mock.timers.tick(60_000);
+  routes[SUBSCRIPTION] = down;
+  assert.deepEqual(await list(true), []);
 });

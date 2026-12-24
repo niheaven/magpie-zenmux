@@ -155,7 +155,7 @@ export function mergeDirectory(live, details) {
 const METADATA_RETRY_MS = 60_000;
 
 export function createCatalog({ read, urls, now = Date.now }) {
-  const lastSource = { models: undefined, vertexModels: [], catalog: [] };
+  const lastSource = {};
   let lastDirectory;
   let lastPlans;
   let lastMetadata = {};
@@ -207,20 +207,25 @@ export function createCatalog({ read, urls, now = Date.now }) {
     return out;
   };
 
-  async function readSource(source, parse, label) {
+  async function readSource(source, parse, label, { refresh, warn }) {
     try {
-      lastSource[source] = await read(urls[source], "", DIRECTORY_TTL_MS, parse, label);
+      lastSource[source] = await read(urls[source], "", DIRECTORY_TTL_MS, parse, label, { refresh });
     } catch (error) {
-      if (lastSource[source] === undefined) throw error;
+      if (lastSource[source] === undefined) {
+        if (source === "models") throw error;
+        warn?.(label + " unavailable, omitted");
+        return [];
+      }
+      warn?.(label + " unavailable, using cached data");
     }
     return lastSource[source];
   }
 
-  async function directory() {
+  async function directory(options = {}) {
     const [live, vertex, details] = await Promise.all([
-      readSource("models", parseModels, "model list"),
-      readSource("vertexModels", parseVertexModels, "vertex model list"),
-      readSource("catalog", parseDetails, "model catalog"),
+      readSource("models", parseModels, "model list", options),
+      readSource("vertexModels", parseVertexModels, "vertex model list", options),
+      readSource("catalog", parseDetails, "frontend model catalog", options),
     ]);
     lastDirectory = mergeDirectory([...live, ...vertex], details);
     return lastDirectory;
@@ -259,11 +264,12 @@ export function createCatalog({ read, urls, now = Date.now }) {
     return lastMetadata;
   }
 
-  async function plans() {
+  async function plans({ refresh, warn } = {}) {
     try {
-      lastPlans = await read(urls.plans, "", PLANS_TTL_MS, parsePlans, "plan catalog");
+      lastPlans = await read(urls.plans, "", PLANS_TTL_MS, parsePlans, "plan catalog", { refresh });
     } catch (error) {
       if (!lastPlans) throw error;
+      warn?.("Builder plan catalog unavailable, using cached plans");
     }
     return lastPlans;
   }

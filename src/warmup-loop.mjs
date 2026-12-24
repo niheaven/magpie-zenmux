@@ -99,6 +99,7 @@ function statesEqual(a, b) {
 }
 
 export async function executeWarmup({
+  manualDetail,
   key,
   platformKey,
   extraUsage,
@@ -112,7 +113,7 @@ export async function executeWarmup({
   if (extraUsage()) return { ok: false, skipped: true, reason: "extra-usage" };
 
   const [plans, models] = await Promise.all([catalog.plans(), catalog.directory()]);
-  const detail = await fetchDetail(urls, platformKey, signal);
+  const detail = manualDetail ?? await fetchDetail(urls, platformKey, signal);
   const quota = inspectQuota(detail, now());
   if (!quota) return { ok: false, skipped: true, reason: "ineligible" };
   if (!quota.fiveHour.idle && !quota.sevenDay.idle) return { ok: true, skipped: true, after: detail };
@@ -123,6 +124,7 @@ export async function executeWarmup({
   } catch {
     allowed = null;
   }
+  if (manualDetail && !allowed) return { ok: false, error: "Cannot verify Builder model access." };
   const model = WARMUP_MODELS.find(
     (id) => (!allowed || allowed.has(id)) && models.some((entry) => entry.id === id),
   );
@@ -149,8 +151,8 @@ export async function executeWarmup({
         stream: false,
       }),
     });
-  } catch (error) {
-    const message = error?.message || "Warm-up request failed or timed out.";
+  } catch {
+    const message = "Warm-up request failed or timed out.";
     reportUsage?.({
       kind: "warmup",
       model,
@@ -178,7 +180,7 @@ export async function executeWarmup({
   }
 
   const result = await response.json().catch(() => null);
-  if (result?.status === "failed" || result?.error) {
+  if (!result || result.status === "failed" || result.error) {
     const message = "ZenMux did not complete the warm-up request.";
     reportUsage?.({
       kind: "warmup",
@@ -204,6 +206,14 @@ export async function executeWarmup({
 
   const after = await fetchDetail(urls, platformKey, signal).catch(() => null);
   return { ok: true, model, after };
+}
+
+function manualResult(result, signal) {
+  if (signal?.aborted) throw new Error("Warm-up cancelled.");
+  if (!result || result.error) throw new Error("Could not verify Builder warm-up eligibility.");
+  if (result.warmed) return { message: "Builder warm-up completed." };
+  if (result.outcome?.error) throw new Error(result.outcome.error);
+  return { message: "Warm-up skipped. No eligible idle window or a warm-up is already in progress." };
 }
 
 export function createWarmupController({
@@ -257,8 +267,8 @@ export function createWarmupController({
     return !cfg.extraUsage && (cfg.warm5h || cfg.warm7d || cfg.dailyTimes.length > 0);
   }
 
-  async function processAccount({ accountId, key, platformKey }, detail, signal) {
-    const cfg = currentConfig();
+  async function processAccount({ accountId, key, platformKey }, detail, signal, manualRun = false) {
+    const cfg = manualRun ? { warm5h: true, warm7d: true } : currentConfig();
     if (!enabled(cfg)) return { warmed: false, skipped: true };
     if (!key || !platformKey) return { warmed: false, skipped: true };
     if (activeKeys.has(key) || activeKeys.has(platformKey)) return { warmed: false, skipped: true };
@@ -282,9 +292,10 @@ export function createWarmupController({
         return computed;
       });
 
-      if (!plan.shouldWarm) return { warmed: false };
+      if (!plan.shouldWarm || signal?.aborted) return { warmed: false };
 
       const outcome = await executeWarmup({
+        manualDetail: manualRun ? currentDetail : undefined,
         key,
         platformKey,
         extraUsage: () => currentConfig().extraUsage,
@@ -313,6 +324,17 @@ export function createWarmupController({
       activeKeys.delete(key);
       activeKeys.delete(platformKey);
     }
+  }
+
+  async function manual({ accountId = providerId, key, platformKey, signal }) {
+    if (planOfKey(key) !== "builder" || !keyText(platformKey)) {
+      throw new Error("Warm-up requires a Builder key and a Management Key.");
+    }
+    if (signal?.aborted) throw new Error("Warm-up cancelled.");
+    if (stopped || currentConfig().extraUsage) return { message: "Builder warm-up skipped." };
+    const account = { accountId, key: keyText(key), platformKey: keyText(platformKey) };
+    const result = await processAccount(account, null, signal, true).catch(() => null);
+    return manualResult(result, signal);
   }
 
   async function runOnce(signal) {
@@ -371,5 +393,5 @@ export function createWarmupController({
     intervalTimer = null;
   }
 
-  return { runOnce, observe, stop };
+  return { runOnce, observe, manual, stop };
 }

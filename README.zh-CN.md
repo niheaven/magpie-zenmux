@@ -77,7 +77,9 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 当 ZenMux 提供多种协议时，对话模型也支持协议中继。图片、视频、决策、语音、转写、embedding 与 rerank 模型会以相应能力列出。支持 ZenMux 托管网页搜索的模型在 Responses 或 Messages 上带有 `searchTool`；对话模型提供 ZenMux 的 `service_tiers` 值。请求还会通过 Magpie 的 `chat.headers` 钩子发送 `X-ZenMux-Prompt-Cache: on`，为 Chat Completions 与 Responses 上的 Claude 模型启用 ZenMux 自动提示缓存。
 
-某个模型目录刷新失败时，插件会沿用该来源上次成功返回的数据，直到刷新成功或插件重新加载。有 Management 密钥时，Builder 账号使用其档位的模型列表；没有时使用付费档位的交集。套餐目录不可用时，列出全部文本模型并由 Magpie 显示回退原因。视频模型会从 ZenMux 实时视频定价生成扁平价格标签；免费与折扣模型会在选择器中显示标签。
+点击 **Fetch models** 可立即重新读取 ZenMux 模型目录。Builder 还会重新读取套餐目录，有 Management 密钥时同时核对当前档位。这些请求并行执行，仍遵守限流规则。部分来源不可用时，日志和用量卡片的 **Model list** 会标明原因。档位查询临时失败时，插件最多沿用同一组密钥最近 30 分钟内的档位，且不超过已知套餐到期时间。401 或 403 会清除该档位。
+
+某个模型目录刷新失败时，插件会沿用该来源上次成功返回的数据，直到刷新成功或插件重新加载。有 Management 密钥时，Builder 账号使用其档位的模型列表；没有时使用付费档位的交集。无法从套餐目录确定可用模型时，插件仅上报聊天模型，包含支持文本输出的多模态模型。Magpie 可能保留上次的列表并显示降级原因。视频模型会从 ZenMux 实时视频定价生成扁平价格标签；免费与折扣模型会在选择器中显示标签。
 
 ## 使用量与自动预热
 
@@ -88,9 +90,12 @@ Provider 卡片会链接到 https://zenmux.ai；Add 面板的 API Key 输入框�
 
 **Today** 和 **This month** 汇总费用、请求数和 token 数。费用接口不可用时，可能只显示请求数和 token 数。汇总响应较慢时，卡片会先显示额度或余额，暂时省略汇总。
 
+从 Magpie v0.1.7188 起，使用 API Key 登录的 Builder 账号可能被标为 PAYG。若只使用 Builder，可在供应商高级设置中将 **Billing** 设为 **Plan**。此设置对整个供应商生效，不会改变 ZenMux 的套餐或额度。
+
 仅适用于 Builder 的选项：
 
 - **Extra Usage via ZenMux** —— **Plugin options** 中的供应商开关；与 ZenMux 控制台开关一致，把账号按 credits/aside 路由并允许超额。
+- **立即预热** 位于 Builder 用量卡片。需要 Management 密钥和支持卡片操作的 Magpie。请先在插件和 ZenMux 控制台关闭 Extra Usage，并确认两把密钥属于同一账号。确认后仅在窗口空闲且符合条件时发送一次短请求，可能消耗额度。无需开启自动预热。
 - **Auto warm-up 7-day window** / **Auto warm-up 5-hour window** —— **Plugin options** 中的供应商开关；空闲窗口重置时发送一个短请求。状态保存在 `zenmux-warmup.json`，使用哈希后的账号引用，Extra Usage 开启时绝不发送。每个开关最多重试 3 次并使用指数退避。
 - **`dailyWarmupTimes`** —— **ZenMux 选项** 面板中的插件选项；在本地时间启动空闲的 5 小时窗口（1 小时余量）。
 

@@ -220,6 +220,11 @@ export function planAccountWarmup(prevAccount, detail, config, nowMs = Date.now(
   const prev5h = seen5h ? { ...emptyWindowState(), ...prevAccount["5h"] } : emptyWindowState();
   const prev7d = seen7d ? { ...emptyWindowState(), ...prevAccount["7d"] } : emptyWindowState();
 
+  // A stale idle snapshot can arrive just after another warm-up completed.
+  if ([prev5h, prev7d].some((window) => Date.parse(window.warmedAt) + WARM_RETRY_MS > nowMs)) {
+    return { eligible: true, shouldWarm: false, targets: [], dailyKey: "", next: prevAccount };
+  }
+
   const next5h = advanceObservedWindow(prev5h, seen5h, quota.fiveHour);
   const next7d = advanceObservedWindow(prev7d, seen7d, quota.sevenDay);
   const next = { "5h": next5h, "7d": next7d };

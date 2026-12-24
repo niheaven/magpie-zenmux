@@ -26,6 +26,27 @@ const UPSTREAM_FIELD =
 
 const MAGPIE_RETRIES = new Set([401, 402, 403, 404, 408, 413, 429]);
 
+// ZenMux can report a billing or rate error inside a stream that opened with HTTP 200.
+const CREDIT_ERROR_TYPES = new Set(["insufficient_credit", "reject_no_credit", "quote_exceeded"]);
+
+function errorObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  for (const candidate of [value.error, value.response?.error, value]) {
+    if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function documentedStatus(value) {
+  const error = errorObject(value);
+  if (!error) return 0;
+  const code = typeof error.code === "string" ? error.code.trim() : "";
+  const type = typeof error.type === "string" ? error.type.trim() : "";
+  if (code === "402" && CREDIT_ERROR_TYPES.has(type)) return 402;
+  if (code === "429" && type === "rate_limit") return 429;
+  return 0;
+}
+
 function asText(body) {
   if (typeof body === "string") return body;
   if (body instanceof Uint8Array) return new TextDecoder().decode(body);
@@ -99,6 +120,26 @@ function jsonResponse(next) {
     status: next.status,
     headers: { "content-type": "application/json" },
   });
+}
+
+// A stream that answered 200 before a documented error keeps its reply's
+// headers (Retry-After among them) and the error body as JSON. A wait the
+// event itself names beside the error is carried out as well.
+function errorResponse(response, status, text, event) {
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.set("content-type", "application/json");
+  const error = errorObject(event);
+  for (const holder of [event?.headers, error?.headers]) {
+    if (!holder || typeof holder !== "object" || Array.isArray(holder)) continue;
+    for (const [name, value] of Object.entries(holder)) {
+      if (!/^retry-after(?:-ms)?$/i.test(name)) continue;
+      if (typeof value !== "string" && typeof value !== "number") continue;
+      if (!headers.has(name) && /^[\x20-\x7e]+$/.test(String(value))) headers.set(name, String(value));
+    }
+  }
+  return new Response(text, { status, headers });
 }
 
 function sseEvents(buffer, flush) {
@@ -214,7 +255,7 @@ async function rewriteStream(response) {
         continue;
       }
       if (hasContent(json)) sawContent = true;
-      else if (isErrorEvent(json)) errorEvent = json;
+      else if (isErrorEvent(json) || documentedStatus(json)) errorEvent = json;
     }
     return sawContent;
   };
@@ -228,10 +269,13 @@ async function rewriteStream(response) {
       if (done) tail += decoder.decode();
       if (consider(done)) return replay(response, chunks, reader);
       if (errorEvent) {
-        const next = providerError(
-          eventStatus(errorEvent),
-          typeof errorEvent === "string" ? errorEvent : JSON.stringify(errorEvent),
-        );
+        const status = documentedStatus(errorEvent);
+        const text = typeof errorEvent === "string" ? errorEvent : JSON.stringify(errorEvent);
+        if (status) {
+          await reader.cancel().catch(() => {});
+          return errorResponse(response, status, text, errorEvent);
+        }
+        const next = providerError(eventStatus(errorEvent), text);
         if (next) {
           await reader.cancel().catch(() => {});
           return jsonResponse(next);

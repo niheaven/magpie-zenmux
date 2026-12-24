@@ -301,14 +301,15 @@ export function allowedModels(plans, tier, hasPlatformKey) {
   return new Set([...sets[0]].filter((id) => sets.slice(1).every((set) => set.has(id))));
 }
 
-export function buildModels(entries, { urls, metadata, providerID, allowed }) {
+export function buildModels(entries, { urls, metadata, providerID, allowed, chatOnly = false }) {
   const models = {};
   for (const entry of entries) {
     if (allowed && !allowed.has(entry.id)) continue;
     const model = buildModel(entry, { urls, metadata, providerID });
-    if (model) models[model.id] = model;
+    if (!model || (chatOnly && !model.capabilities.output.text)) continue;
+    models[model.id] = model;
     if (
-      model &&
+      !chatOnly &&
       kindOf(entry) === "chat" &&
       (entry.supported_apis ?? []).includes("audio.transcriptions")
     ) {

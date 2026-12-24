@@ -44,7 +44,7 @@ export async function transcriptionBody(form, model) {
     model,
     input_audio: { data: Buffer.from(bytes).toString("base64"), ...(format ? { format } : {}) },
   };
-  const language = form.get("language");
+  const language = form.get("language") ?? form.get("languages[]") ?? form.get("languages");
   if (typeof language === "string" && language.trim() !== "") body.language = language.trim();
   return body;
 }

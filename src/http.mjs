@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { METADATA_TIMEOUT_MS, RATE_LIMIT_COOLDOWN_MS } from "./constants.mjs";
 
 const CACHE_LIMIT = 64;
+// Magpie allows eight seconds for directory, plans and subscription reads combined.
+const REFRESH_TIMEOUT_MS = 2_250;
 
 class RequestTimeout extends Error {
   constructor(url, label) {
@@ -105,24 +107,40 @@ export function createReader({ now = Date.now, timeout = METADATA_TIMEOUT_MS } =
     ttl,
     parse,
     label = key ? "management API" : "model catalog",
-    { transientCooldownMs = 0 } = {},
+    { transientCooldownMs = 0, refresh = false } = {},
   ) {
     const id = digest([url, key ?? ""]);
     let entry = cache.get(id);
-    if (entry?.pending) return entry.pending;
+    const waitMs = refresh ? Math.min(timeout, REFRESH_TIMEOUT_MS) : timeout;
+    if (entry?.pending) {
+      if (!refresh) return entry.pending;
+      // A shared request may have started with the longer ordinary timeout.
+      let timer;
+      try {
+        return await Promise.race([
+          entry.pending,
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new RequestTimeout(url, label)), waitMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     if (entry && now() < entry.until) {
       if (entry.error) throw entry.error;
-      return entry.value;
+      if (!refresh) return entry.value;
     }
     if (!entry) {
       if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
       entry = { until: 0 };
       cache.set(id, entry);
     }
+    entry.until = 0;
     entry.error = undefined;
     entry.pending = (async () => {
       try {
-        const body = await getJson(url, key, label, { timeout });
+        const body = await getJson(url, key, label, { timeout: waitMs });
         const value = parse(body);
         entry.value = value;
         entry.error = undefined;

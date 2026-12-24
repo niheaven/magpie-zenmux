@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.6] - 2026-12-24
+
+### Added
+
+- Refresh catalogs and Builder entitlements in parallel. Keep the last valid tier per key pair during temporary outages and report partial failures on the usage card.
+- Offer a confirmed **Warm up now** action for eligible Builder accounts with Extra Usage off.
+
+### Fixed
+
+- Restore HTTP 402 and 429 for documented ZenMux errors received before streamed content, preserving retry headers.
+- Honor Magpie’s explicit model refresh for ZenMux directories and Builder entitlements while respecting rate limits. Cap each ZenMux refresh read at 2.25 seconds and the wait for optional models.dev metadata to 1.5 seconds during explicit refreshes.
+- Preserve the transcription language when Magpie sends it as `languages[]`.
+- Restrict Builder fallback listings to chat models when the plan catalog cannot supply entitlements. Preserve multimodal chat and omit transcription aliases.
+
 ## [0.1.5] - 2026-12-23
 
 ### Added

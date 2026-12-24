@@ -1,6 +1,6 @@
 {
   "name": "magpie-zenmux",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "ZenMux Builder Plan and Pay As You Go for Magpie: native protocol routing, plan-filtered models, quota and balance, optional auto warm-up and a configurable API origin.",
   "keywords": [
     "magpie",

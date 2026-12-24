@@ -117,7 +117,7 @@ function controller(options) {
   return createWarmupController({ urls: URLS, catalog, ...options });
 }
 
-test("Builder exposes auto warm-up switches and a manage-subscription card action", async (t) => {
+test("Builder exposes auto warm-up switches and a confirmed manual warm-up action", async (t) => {
   const nowMs = Date.now();
   const sim = simulateZenMux(t, [
     subscription(quotaWindow(null), quotaWindow(hoursFrom(nowMs, 40), 10), nowMs),
@@ -137,9 +137,16 @@ test("Builder exposes auto warm-up switches and a manage-subscription card actio
     key: "sk-subs-subscription-key",
     metadata: { managementKey: "platform-key" },
   }));
-  assert.deepEqual(usage.actions, [
-    { id: "manage-subscription", label: "Manage subscription", labels: { zh: "管理订阅" } },
-  ]);
+  assert.equal(usage.actions.length, 2);
+  assert.deepEqual(usage.actions[0], {
+    id: "manage-subscription", label: "Manage subscription", labels: { zh: "管理订阅" },
+  });
+  const action = usage.actions[1];
+  assert.equal(action.id, "warm-up");
+  assert.equal(action.label, "Warm up now");
+  assert.equal(action.labels.zh, "立即预热");
+  assert.match(action.confirm, /\S/);
+  assert.match(action.confirms.zh, /\S/);
   assert.deepEqual(await auth.action(async () => ({}), "zenmux", { id: "manage-subscription" }), {
     url: "https://zenmux.ai/platform/subscription",
     message: "Manage subscription",
@@ -369,6 +376,73 @@ test("extra-usage guard, 402 no-fallback, and concurrent key locking", async (t)
   }
   assert.equal(lockReports.length, 1);
   assert.equal(simLock.calls.filter((call) => call.path === responsesPath).length, 1);
+});
+
+const builder = { accountId: "zenmux", key: "sk-subs-test", platformKey: "platform-key" };
+
+test("manual warm-up works without a schedule and shares locks and cooldown with auto", async (t) => {
+  const idle = subscription(quotaWindow(null), quotaWindow(null));
+  const active = subscription(quotaWindow(hoursFrom(Date.now(), 5), 1));
+  const sim = simulateZenMux(t, [idle, active, idle]);
+  let config = {};
+  const reports = [];
+  const warm = controller({ getConfig: () => config, reportUsage: (entry) => reports.push(entry) });
+  const first = warm.manual(builder);
+  config = { warm5h: true, dailyTimes: ["10:00"] };
+  warm.observe({ ...builder, detail: idle });
+  assert.match((await warm.manual({ ...builder, key: "sk-subs-other" })).message, /skipped/i);
+  assert.match((await first).message, /completed/i);
+  assert.match((await warm.manual(builder)).message, /skipped/i);
+  assert.equal(sim.calls.filter((call) => call.path === responsesPath).length, 1);
+  assert.equal(sim.calls.filter((call) => call.path === detailPath).length, 3);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].account, builder.accountId);
+});
+
+test("manual warm-up rejects bad credentials and cancellation, skips Extra Usage and ineligible windows", async (t) => {
+  const sim = simulateZenMux(t, [
+    subscription(quotaWindow(hoursFrom(Date.now(), 5), 1)),
+    subscription(quotaWindow(null), quotaWindow(null, 100)),
+    subscription(),
+  ]);
+  let extraUsage = true;
+  const warm = controller({ getConfig: () => ({ extraUsage }) });
+  await assert.rejects(warm.manual({ ...builder, key: "sk-payg-test" }), /Builder/);
+  await assert.rejects(warm.manual({ ...builder, platformKey: "" }), /Management Key/);
+  assert.match((await warm.manual(builder)).message, /skipped/i);
+  extraUsage = false;
+  const abort = new AbortController();
+  abort.abort();
+  await assert.rejects(warm.manual({ ...builder, signal: abort.signal }), /cancelled/);
+  assert.equal(sim.calls.length, 0);
+  assert.match((await warm.manual(builder)).message, /skipped/i);
+  assert.match((await warm.manual(builder)).message, /skipped/i);
+  const pending = warm.manual(builder);
+  extraUsage = true;
+  assert.match((await pending).message, /skipped/i);
+  assert.equal(sim.calls.some((call) => call.path === responsesPath), false);
+});
+
+test("manual cancellation during model selection prevents the warm-up POST", async (t) => {
+  const sim = simulateZenMux(t, [subscription()]);
+  const abort = new AbortController();
+  const warm = controller({
+    catalog: {
+      plans: async () => [{ planKey: "starter", models: [{ model_slug: model }] }],
+      directory: async () => {
+        abort.abort();
+        return [{ id: model }];
+      },
+    },
+  });
+  await assert.rejects(warm.manual({ ...builder, signal: abort.signal }), /cancelled/);
+  assert.deepEqual(sim.calls.map((call) => call.path), [detailPath]);
+});
+
+test("manual warm-up reports HTTP failure without exposing upstream text or retrying", async (t) => {
+  const sim = simulateZenMux(t, [subscription()], { responseStatus: 402, responseBody: { error: builder.key } });
+  await assert.rejects(controller({}).manual(builder), { message: "ZenMux refused warm-up request (HTTP 402)." });
+  assert.equal(sim.calls.filter((call) => call.path === responsesPath).length, 1);
 });
 
 test("auth.usage triggers background auto warm-up when enabled without blocking usage return", async (t) => {

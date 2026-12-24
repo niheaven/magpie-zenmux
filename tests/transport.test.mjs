@@ -686,6 +686,7 @@ test("OpenAI multipart transcriptions become ZenMux JSON and map alias ids back"
 
   const textForm = new FormData();
   textForm.set("model", "qwen/qwen3-asr-flash-transcribe");
+  textForm.set("languages[]", "zh");
   textForm.set("response_format", "text");
   textForm.set("file", new Blob([new Uint8Array([4])], { type: "audio/mpeg" }), "a.mp3");
   const plain = await loader.fetch(
@@ -693,5 +694,7 @@ test("OpenAI multipart transcriptions become ZenMux JSON and map alias ids back"
   );
   assert.equal(await plain.text(), "hello world");
   assert.match(plain.headers.get("content-type"), /text\/plain/);
-  assert.equal((await calls[1].request.json()).input_audio.format, "mp3");
+  const second = await calls[1].request.json();
+  assert.equal(second.input_audio.format, "mp3");
+  assert.equal(second.language, "zh");
 });
