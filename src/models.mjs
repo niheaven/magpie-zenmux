@@ -238,6 +238,11 @@ function buildModel(entry, { urls, metadata, providerID }, forcedKind) {
   if (cost) model.cost = cost;
   if (reasoning) model.variants = reasoningVariants(meta);
   if (kind === "decision") model.decides = true;
+  // Magpie lists a model under /v1/models?kind=embedding,rerank, answers it on
+  // /v1/embeddings or /v1/rerank and lets it join a route group of its kind by
+  // what the plugin says first, before the id (m.serves, #10417): an id like
+  // baai/bge-m3 shows nothing, so say it outright.
+  if (kind === "embedding" || kind === "rerank") model.serves = kind;
   if (entry.free === true) model.free = true;
   const priceTag = kind === "video" ? videoTag(entry.pricings) : undefined;
   const tag = priceTag ?? (entry.free === true ? "Free" : discountTag(entry.discount));
@@ -317,5 +322,12 @@ export function buildModels(entries, { urls, metadata, providerID, allowed, chat
       if (alias && !models[alias.id]) models[alias.id] = alias;
     }
   }
-  return models;
+  // Magpie exposes the first 24 models of a plugin list to agents by default
+  // and draws them in that order (models.go firstMany), so a media-only or
+  // decision model listed early sits among the conversation ones. Keep
+  // conversation models first, media-only next, decision models last, each
+  // in its original relative order.
+  const rank = (model) => (model.decides ? 2 : model.capabilities.output.text ? 0 : 1);
+  const order = Object.keys(models).sort((a, b) => rank(models[a]) - rank(models[b]));
+  return Object.fromEntries(order.map((id) => [id, models[id]]));
 }

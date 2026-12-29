@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Mark embedding and rerank models with Magpie's `serves` field so they list under `/v1/models?kind=embedding,rerank` and join route groups of their kind even when the model id shows nothing (Magpie #10417, v0.1.7987).
+
 ## [0.1.6] - 2026-12-24
 
 ### Added

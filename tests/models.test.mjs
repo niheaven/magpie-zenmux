@@ -324,6 +324,24 @@ test("non-text kinds map to image, video and decision models", () => {
   assert.equal(Object.keys(models).length, 5);
 });
 
+test("decision models are listed after the conversation ones", () => {
+  const entries = [
+    entry("cloudflare/clef-2", { outputs: ["decisions"], supported_apis: ["systemone"] }),
+    entry("a/chat-1"),
+    entry("google/imagen-4", { outputs: ["image"], supported_apis: ["imagen"] }),
+    entry("typesafe/jev-1.16", { outputs: ["decisions"], supported_apis: ["systemone"] }),
+    entry("b/chat-2"),
+  ];
+  const models = buildModels(entries, { urls: URLS, metadata: {}, providerID: PROVIDER });
+  assert.deepEqual(Object.keys(models), [
+    "a/chat-1",
+    "b/chat-2",
+    "google/imagen-4",
+    "cloudflare/clef-2",
+    "typesafe/jev-1.16",
+  ]);
+});
+
 test("Bytedance audio generation models are exposed as speech", () => {
   const models = buildModels(
     [
@@ -346,6 +364,7 @@ test("speech, embedding, rerank and transcription models map to the OpenAI base"
   const entries = [
     entry("openai/text-embedding-3-small", { outputs: ["embeddings"], supported_apis: ["embeddings"] }),
     entry("qwen/qwen3-rerank", { outputs: ["rerank"], supported_apis: ["rerank"] }),
+    entry("vendor/bge-m3", { outputs: ["embeddings"], supported_apis: ["embeddings"] }),
     entry("qwen/qwen-audio-3.1-tts-flash", {
       outputs: ["speech"],
       inputs: ["text"],
@@ -388,6 +407,7 @@ test("speech, embedding, rerank and transcription models map to the OpenAI base"
     "qwen/qwen3-asr-flash",
     "qwen/qwen3-asr-flash-transcribe",
     "qwen/qwen3-rerank",
+    "vendor/bge-m3",
     "xiaomi/mimo-v2.5-asr",
   ]);
   const embedding = models["openai/text-embedding-3-small"];
@@ -398,6 +418,12 @@ test("speech, embedding, rerank and transcription models map to the OpenAI base"
   });
   assert.deepEqual(embedding.capabilities.output, emptyOutput);
   assert.deepEqual(models["qwen/qwen3-rerank"].capabilities.output, emptyOutput);
+  // Magpie lists and groups these by what the plugin says first (#10417), so
+  // an id that shows nothing (vendor/bge-m3) still lands under its kind.
+  assert.equal(embedding.serves, "embedding");
+  assert.equal(models["qwen/qwen3-rerank"].serves, "rerank");
+  assert.equal(models["vendor/bge-m3"].serves, "embedding");
+  assert.equal(models["qwen/qwen-audio-3.1-tts-flash"].serves, undefined);
   const speech = models["qwen/qwen-audio-3.1-tts-flash"];
   assert.deepEqual(speech.capabilities.output, {
     text: false,
